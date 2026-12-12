@@ -48,9 +48,9 @@
       "id": "langgraph_core",
       "type": "backend",
       "label": "LangGraph 코어",
-      "sublabel": "브로드캐스트·파싱·병합",
+      "sublabel": "브로드캐스트·100~400정렬",
       "tag": "StateGraph",
-      "explanation": "메인 StateGraph 런타임입니다. broadcast_mcp 정적 병렬 Fan-out, operator.add Reducer 병합, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율, HITL interrupt 제어를 담당합니다."
+      "explanation": "메인 StateGraph 런타임입니다. broadcast_mcp 정적 병렬 Fan-out, operator.add 병합, FLAT/XML/JSON 개별부 정규화, 서버별 100→200→300→400 및 E2E 왕복 복합 정렬, 병렬 서브에이전트 조율, HITL interrupt 제어를 담당합니다."
     },
     {
       "id": "viz_subagent",
@@ -253,10 +253,10 @@
     },
     {
       "dot": "cyan",
-      "title": "서버별 MCP 병렬 노드 & 정규화",
+      "title": "서버별 MCP 병렬 노드 & 100~400 복합정렬",
       "items": [
-        "mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드로 정적 병렬 Fan-out 후 operator.add 병합",
-        "FLAT(레이아웃 API) · XML(파서) · JSON 모두 통일 JSON 개별부로 정규화"
+        "mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드 정적 Fan-out → operator.add 병합",
+        "FLAT/XML/JSON 통일 JSON 파싱 + 서버별 100→200→300→400 및 E2E 왕복 시퀀스 정렬"
       ]
     },
     {

@@ -33,7 +33,7 @@ flowchart LR
     B0 --> M2["mcp_interface<br/>XML"]
     B0 --> M3["mcp_core_a<br/>FLAT"]
     B0 --> M4["mcp_core_b<br/>FLAT"]
-    M1 -->|"operator.add"| N["파싱 · 경로정렬 코드 노드<br/>FLAT→레이아웃API / XML→JSON / JSON"]
+    M1 -->|"operator.add"| N["파싱 · 복합정렬 코드 노드<br/>FLAT/XML/JSON + 서버별 100·200·300·400 + E2E 왕복정렬"]
     M2 -->|"operator.add"| N
     M3 -->|"operator.add"| N
     M4 -->|"operator.add"| N

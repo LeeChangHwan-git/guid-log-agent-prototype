@@ -101,10 +101,10 @@
       "lane": "orchestrator",
       "col": 2,
       "type": "backend",
-      "label": "파싱·정렬",
-      "sublabel": "FLAT/XML→JSON",
+      "label": "파싱·복합정렬",
+      "sublabel": "100~400 · E2E왕복",
       "tag": "코드 노드",
-      "explanation": "LLM 대신 결정론적 코드 노드가 개별부를 통일 JSON으로 변환합니다. FLAT은 거래코드로 레이아웃 서버 API를 호출해 고정길이 파싱하고, XML은 JSON 파서로 변환하며, JSON은 그대로 파싱합니다. 이어서 뒤 3자리 경로순번 기준으로 정렬합니다."
+      "explanation": "FLAT(레이아웃 API)·XML·JSON 개별부를 통일 JSON으로 파싱한 뒤 2단계 복합 정렬을 수행합니다: ① 서버별(EAI 등) 100(수신요청)→200(송신요청)→300(송신응답)→400(수신응답) 그룹 정렬(logs_by_system), ② 전체 E2E 왕복 시퀀스 정렬(요청 100·200은 경로번호 오름차순, 응답 300·400은 내림차순)."
     },
     {
       "id": "layout_api",
@@ -122,9 +122,9 @@
       "col": 3,
       "type": "frontend",
       "label": "시각화 에이전트",
-      "sublabel": "호출흐름 HTML",
+      "sublabel": "왕복 시퀀스 HTML",
       "tag": "병렬 1",
-      "explanation": "정렬된 normalized_logs를 읽어 채널↔인터페이스↔서버 간 요청/응답 시퀀스와 구간별 JSON 전문 스냅샷을 시각화한 HTML 프래그먼트를 생성합니다."
+      "explanation": "logs_by_system(서버별 100→200→300→400)과 normalized_logs(E2E 왕복 시퀀스)를 읽어 어느 서버에서 보낸 요청/응답인지 화살표(from→to)와 함께 HTML로 시각화합니다."
     },
     {
       "id": "err_agent",
@@ -132,9 +132,9 @@
       "col": 3,
       "type": "security",
       "label": "에러분석 에이전트",
-      "sublabel": "에러·위키 추론",
+      "sublabel": "최초에러·전파·위키",
       "tag": "병렬 2",
-      "explanation": "700B 헤더의 에러코드·메시지, 실패 직전/직후 전문 스냅샷, 그리고 사내 질문게시판 위키(RAG)의 유사 장애 사례를 종합해 최초 장애 구간과 원인 가설을 State.error_analysis에 기록합니다."
+      "explanation": "E2E 왕복 시퀀스 기준 최초로 에러가 발생한 서버·단계(예: CORE_B 400:IN_RES)와 에러 전파 경로(CORE_B→CORE_A→EAI→CHANNEL), 위키 RAG 유사사례를 종합 분석합니다."
     },
     {
       "id": "wiki_rag",
@@ -332,9 +332,9 @@
     },
     {
       "dot": "emerald",
-      "title": "개별부 파싱 · HITL · 위키 선순환",
+      "title": "개별부 파싱 · 100~400 복합정렬 · HITL",
       "items": [
-        "FLAT(레이아웃 API) · XML(파서) · JSON 모두 결정론적 코드 노드에서 통일 JSON 변환",
+        "FLAT(레이아웃 API)·XML·JSON 통일 JSON 변환 + 서버별 100→200→300→400 및 E2E 왕복 정렬",
         "미해결 시 LLM이 추린 자료를 interrupt() 승인 후 게시판 등록 → 추후 위키 RAG 재축적"
       ]
     }

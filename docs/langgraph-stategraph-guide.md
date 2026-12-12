@@ -39,7 +39,7 @@ flowchart TD
     broadcast_mcp --> mcp_interface["mcp_interface<br/>인터페이스 DB (XML)"]
     broadcast_mcp --> mcp_core_a["mcp_core_a<br/>업무서버 A (FLAT)"]
     broadcast_mcp --> mcp_core_b["mcp_core_b<br/>업무서버 B (FLAT)"]
-    mcp_channel -->|"Fan-in + operator.add"| normalize_node["normalize_node<br/>FLAT·XML·JSON 파싱 및 경로순번 소팅"]
+    mcp_channel -->|"Fan-in + operator.add"| normalize_node["normalize_node<br/>FLAT·XML·JSON 파싱 및 서버별 100·200·300·400 복합정렬"]
     mcp_interface -->|"Fan-in + operator.add"| normalize_node
     mcp_core_a -->|"Fan-in + operator.add"| normalize_node
     mcp_core_b -->|"Fan-in + operator.add"| normalize_node
@@ -78,7 +78,8 @@ class LogAgentState(InputState):
     is_today_guid: bool                                       # 에이전트 서버 오늘 날짜 일치 여부
     validation_error: str | None                              # 일자/형식 검증 실패 사유
     raw_logs: Annotated[list[UnifiedLog], operator.add]       # Reducer 2: 병렬 리스트 합치기
-    normalized_logs: list[UnifiedLog]                         # 기본 Reducer: 덮어쓰기
+    logs_by_system: dict[str, list[UnifiedLog]]               # 서버별(EAI 등) 100→200→300→400 정렬
+    normalized_logs: list[UnifiedLog]                         # 전체 E2E 왕복 시퀀스 복합 정렬
     flow_html: str                                            # 기본 Reducer: 덮어쓰기
     error_analysis: dict                                      # 기본 Reducer: 덮어쓰기
     report_html: str                                          # 기본 Reducer: 덮어쓰기
@@ -111,9 +112,9 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 | **`invalid_date_node`** | 예외 응답 노드 | `validation_error` | `messages` | `guid[6:14]`가 오늘 날짜가 아니거나 GUID 형식이 잘못된 경우 조회 불가 안내 `AIMessage`를 반환하고 즉시 `END` |
 | **`broadcast_mcp`** | 브로드캐스트 디스패처 | `tx_key` | `{}` (상태 변경 없음) | 일자 검증을 통과한 33자리 `tx_key`를 등록된 모든 MCP 서버 노드로 동시에 쏘는 정적 Fan-out 진입점 |
 | **`mcp_channel` · `mcp_interface` · `mcp_core_a` · `mcp_core_b`** | 서버별 MCP 워커 노드 (4개 병렬) | `tx_key` | `raw_logs` (`list`) | `for` 루프(`make_mcp_node`)로 등록된 각 서버·인터페이스 전용 MCP 호출 노드. 반환 리스트는 `operator.add` Reducer로 자동 병합 |
-| **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `normalized_logs` | `FLAT`(레이아웃 API) · `XML`(파서) · `JSON` 개별부를 통일 JSON(`parsed_body`)으로 변환하고 뒤 3자리 `seq_no` 순 정렬 |
-| **`viz_agent`** | 서브에이전트 1 | `normalized_logs` | `flow_html` | 정렬된 로그에서 채널·인터페이스·서버 간 요청/응답 흐름을 추적해 HTML 다이어그램 조각 생성 |
-| **`err_agent`** | 서브에이전트 2 | `normalized_logs` | `error_analysis` | 700B 표준 에러필드 + 전후 스냅샷 + 질문게시판 위키 RAG 검색 결과를 종합해 장애 원인 추론 |
+| **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `logs_by_system`, `normalized_logs` | `FLAT`(레이아웃 API) · `XML` · `JSON` 개별부 통일 JSON 변환 + ① 서버별(`source_system`) `100→200→300→400` 정렬 + ② E2E 왕복 시퀀스 복합 정렬(요청 `100·200` 오름차순, 응답 `300·400` 내림차순) |
+| **`viz_agent`** | 서브에이전트 1 | `logs_by_system`, `normalized_logs` | `flow_html` | 서버별 `100→200→300→400` 요약과 전체 E2E 왕복 화살표(`from_system → to_system`) 시퀀스 HTML 생성 |
+| **`err_agent`** | 서브에이전트 2 | `normalized_logs` | `error_analysis` | E2E 왕복 시퀀스 기준 **최초 에러 발생 서버/단계(예: CORE_B 400)**와 **에러 전파 경로**, 질문게시판 위키 RAG 유사사례를 종합 분석 |
 | **`merge_qa`** | Fan-in 병합·응답 노드 | `flow_html`, `error_analysis`, `messages` | `report_html`, `messages` | 두 서브에이전트 결과를 단일 통합 HTML로 합치고, State를 바탕으로 사용자 질문에 답변 |
 | **`hitl_gate`** | HITL 승인 노드 | `tx_key`, `error_analysis`, `normalized_logs` | `board_draft` | 미해결 시 LLM이 추려낸 게시 자료 초안을 만들고 `interrupt()`로 실행을 중단해 사용자 승인 대기 |
 | **`qna_board`** | 외부 연동 노드 | `board_draft` | `messages` | 사용자가 승인한 초안을 사내 질문게시판 API(또는 MCP)로 등록하고 완료 메시지 기록 |
