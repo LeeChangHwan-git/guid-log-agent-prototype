@@ -24,6 +24,18 @@ FLAT_LAYOUTS: dict[tuple[str, str], list[dict]] = {
         {"name": "statusFlag", "start": 16, "length": 3, "type": "str", "desc": "상태플래그(OK/NG)"},
         {"name": "detailMessage", "start": 19, "length": 20, "type": "str", "desc": "응답상세메시지"},
     ],
+    ("TRX002", "REQ"): [
+        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
+        {"name": "amount", "start": 6, "length": 10, "type": "int", "desc": "조회대상금액"},
+        {"name": "currency", "start": 16, "length": 3, "type": "str", "desc": "통화코드"},
+        {"name": "actionDetail", "start": 19, "length": 20, "type": "str", "desc": "한도조회구분"},
+    ],
+    ("TRX002", "RES"): [
+        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
+        {"name": "resultOrErrCode", "start": 6, "length": 10, "type": "str", "desc": "결과/에러코드"},
+        {"name": "statusFlag", "start": 16, "length": 3, "type": "str", "desc": "상태플래그(OK/NG)"},
+        {"name": "detailMessage", "start": 19, "length": 20, "type": "str", "desc": "한도조회결과"},
+    ],
 }
 
 # 2. 사내 질문게시판 위키화 지식 베이스 (인메모리 RAG 저장소)
@@ -32,9 +44,9 @@ WIKI_DOCS: list[dict] = [
         "id": "WIKI-104",
         "error_code": "ERR_9001",
         "server": "CORE_B",
-        "title": "[계정계] CORE_B 400(수신응답) ERR_9001 원장 ROW LOCK 타임아웃 조치 가이드",
-        "summary": "배치 정산 또는 동일 계좌 동시 이체 집중 시 CORE_B 원장 테이블 ROW LOCK 대기(>1200ms)로 ERR_9001 발생. CORE_A·EAI·CHANNEL로 동일 에러코드가 그대로 전파되므로 최초 발생지(CORE_B 400)의 DB 락 세션과 EAI 타임아웃 설정(1500ms)을 우선 점검.",
-        "resolution": "1) CORE_B DB 락 홀더 세션 확인  2) EAI 재시도 큐 적체 여부 확인  3) 중복 출금 방지 거래상태 조회 후 재처리 안내",
+        "title": "[계정계/EAI] CORE_B 400(본요청 응답) ERR_9001 원장 ROW LOCK 타임아웃 조치 가이드",
+        "summary": "CORE_A의 2차 EAI 호출(TRX001)에서 EAI 200↔CORE_B 100 전문 전달 시 락 대기 옵션 또는 원장 ROW LOCK 경합(>1200ms)으로 ERR_9001 발생. CORE_A·EAI·MCI·CHANNEL로 전파되므로 최초 발생지(CORE_B 400)와 직전 EAI 200↔CORE_B 100 전문 비교를 우선 점검.",
+        "resolution": "1) EAI 200 ↔ CORE_B 100 구간 Diff로 변환 필드 확인  2) CORE_B DB 락 홀더 세션 확인  3) 중복 출금 방지 거래상태 조회 후 재처리",
     },
     {
         "id": "WIKI-089",

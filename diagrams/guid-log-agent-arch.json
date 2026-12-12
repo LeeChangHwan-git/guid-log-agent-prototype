@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "GUID 거래 로그 대응 에이전트 시스템 아키텍처 (프로토타입)",
+    "title": "GUID 거래 로그 대응 에이전트 시스템 아키텍처 (MCI · EAI 5대 MCP)",
     "locale": "ko",
     "quality_profile": "showcase",
     "output": "guid-log-agent-prototype/diagrams/guid-log-agent-arch.html",
@@ -13,17 +13,22 @@
         "backend": { "label": "에이전트 · 메타 서버" },
         "security": { "label": "일자검증 · 에러분석 · HITL" },
         "messagebus": { "label": "서버별 MCP 병렬 노드" },
-        "database": { "label": "로그 DB · 상태 · 위키 RAG" },
+        "database": { "label": "상태 · 위키 RAG" },
         "cloud": { "label": "사내 질문게시판" }
       }
     }
   },
   "layout": {
-    "mode": "auto"
+    "mode": "grid",
+    "cols": 5,
+    "gapX": 54,
+    "gapY": 48
   },
   "components": [
     {
       "id": "user",
+      "row": 0,
+      "col": 0,
       "type": "external",
       "label": "운영자",
       "sublabel": "자연어 채팅 · 승인",
@@ -31,115 +36,150 @@
     },
     {
       "id": "chat_ui",
+      "row": 0,
+      "col": 1,
       "type": "frontend",
       "label": "채팅·HTML 뷰어",
-      "sublabel": "클릭 JSON · 에러뷰",
-      "explanation": "정상·에러 전 구간 SVG 시퀀스 다이어그램, 최초 장애 지점(ROOT CAUSE) 배지, 화살표 클릭 시 열리는 구간별 JSON 인스펙터, HITL 게시 자료 승인 UI를 제공합니다."
+      "sublabel": "직사각형 · 200↔100",
+      "explanation": "5개 서버 직사각형 흐름도, 최초 장애(ROOT CAUSE) 배지, 200↔100 구간 Diff 인스펙터, HITL 게시 자료 승인 UI를 제공합니다."
     },
     {
       "id": "date_guard",
+      "row": 0,
+      "col": 2,
       "type": "security",
       "label": "일자 검증 라우터",
       "sublabel": "GUID 추출·일자검증",
       "tag": "Fail-fast",
-      "explanation": "InputState.messages의 자연어 문장에서 36자 GUID와 후속 의도를 추출하고, guid[6:14](YYYYMMDD)가 서버 오늘 날짜인지 검증합니다. 누락·불일치 시 MCP 조회 없이 invalid_date_node에서 에러 응답 후 종료합니다."
-    },
-    {
-      "id": "langgraph_core",
-      "type": "backend",
-      "label": "LangGraph 코어",
-      "sublabel": "브로드캐스트·100~400정렬",
-      "tag": "StateGraph",
-      "explanation": "메인 StateGraph 런타임입니다. broadcast_mcp 정적 병렬 Fan-out, operator.add 병합, FLAT/XML/JSON 개별부 정규화, 서버별 100→200→300→400 및 E2E 왕복 복합 정렬, 병렬 서브에이전트 조율, HITL interrupt 제어를 담당합니다."
+      "explanation": "InputState.messages의 자연어 문장에서 36자 GUID와 후속 의도를 추출하고, guid[6:14](YYYYMMDD)가 서버 오늘 날짜인지 검증합니다."
     },
     {
       "id": "viz_subagent",
+      "row": 0,
+      "col": 3,
       "type": "backend",
       "label": "시각화 에이전트",
-      "sublabel": "클릭 SVG → HTML",
+      "sublabel": "직사각형 SVG→HTML",
       "tag": "Subgraph 1",
-      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html)입니다. 정상·에러 전 구간의 100/200/300/400 왕복 시퀀스를 클릭 가능한 SVG로 도식화하고, merge_qa에서 에러분석·JSON 인스펙터와 통합됩니다."
+      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html, output_schema=VizOutputState)입니다. 5개 서버 직사각형 내부에 100/400(1세트)·200/300(다중)과 200→100 화살표를 도식화합니다."
     },
     {
-      "id": "err_subagent",
-      "type": "security",
-      "label": "에러분석 에이전트",
-      "sublabel": "ReAct · 위키 추론",
-      "tag": "create_agent",
-      "explanation": "StateGraph 내부에 장착되는 ReAct 서브그래프(model ↔ wiki_tools)입니다. 실전 LLM 연결 시 create_agent()로 교체 가능하며, 700B 에러정보·전파경로·질문게시판 위키 RAG를 결합해 장애 원인을 도출합니다."
+      "id": "qna_board",
+      "row": 0,
+      "col": 4,
+      "type": "cloud",
+      "label": "질문게시판",
+      "sublabel": "미해결 이슈 등록",
+      "explanation": "에이전트 대화로 해결되지 않은 장애에 대해 HITL 승인을 거친 자료를 자동 등록하는 사내 게시판입니다."
     },
     {
       "id": "checkpointer",
+      "row": 1,
+      "col": 1,
       "type": "database",
       "label": "Checkpointer",
       "sublabel": "세션 State 저장",
       "explanation": "thread_id 단위로 State 스냅샷(수집 로그, 분석 결과, 대화 이력, interrupt 중단점)을 영속화합니다."
     },
     {
-      "id": "mcp_channel",
-      "type": "messagebus",
-      "label": "mcp_channel",
-      "sublabel": "채널 DB (JSON)",
-      "explanation": "채널(인터넷뱅킹·스마트뱅킹·단말) 로그 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
-    },
-    {
-      "id": "mcp_interface",
-      "type": "messagebus",
-      "label": "mcp_interface",
-      "sublabel": "I/F DB (XML)",
-      "explanation": "인터페이스계(MCI/EAI/FEP) 로그 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
-    },
-    {
-      "id": "mcp_core_a",
-      "type": "messagebus",
-      "label": "mcp_core_a",
-      "sublabel": "업무서버 A (FLAT)",
-      "explanation": "사내 업무 서버 A의 송수신 전문 스냅샷 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
-    },
-    {
-      "id": "mcp_core_b",
-      "type": "messagebus",
-      "label": "mcp_core_b",
-      "sublabel": "업무서버 B (FLAT)",
-      "explanation": "사내 업무 서버 B의 송수신 전문 스냅샷 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
-    },
-    {
-      "id": "layout_server",
+      "id": "langgraph_core",
+      "row": 1,
+      "col": 2,
       "type": "backend",
-      "label": "레이아웃 서버",
-      "sublabel": "FLAT 메타 API",
-      "explanation": "거래별 개별부 전문 레이아웃 정의를 보관하는 서버입니다. FLAT 포맷 로그를 JSON으로 파싱할 때 API로 메타 정보를 조회합니다."
+      "label": "LangGraph 코어",
+      "sublabel": "5대MCP·200↔100 Diff",
+      "tag": "StateGraph",
+      "explanation": "메인 StateGraph 런타임입니다. 5대 MCP 정적 Fan-out, operator.add 병합, FLAT/XML/JSON 파싱, 100/400·다중 200/300 정렬 및 200↔100 Diff 계산을 담당합니다."
+    },
+    {
+      "id": "err_subagent",
+      "row": 1,
+      "col": 3,
+      "type": "security",
+      "label": "에러분석 에이전트",
+      "sublabel": "ReAct · 위키 추론",
+      "tag": "create_agent",
+      "explanation": "ReAct 서브그래프(err_model ↔ err_wiki_tools, output_schema=ErrOutputState)입니다. 최초 장애 지점, 전파 경로, 200↔100 차이 구간, 위키 RAG를 종합 분석합니다."
     },
     {
       "id": "wiki_vectordb",
+      "row": 1,
+      "col": 4,
       "type": "database",
       "label": "위키 RAG DB",
       "sublabel": "과거 장애사례",
       "explanation": "사내 질문게시판의 장애 질의·답변을 위키화하여 인덱싱한 RAG 저장소입니다."
     },
     {
-      "id": "qna_board",
-      "type": "cloud",
-      "label": "질문게시판",
-      "sublabel": "미해결 이슈 등록",
-      "explanation": "에이전트 대화로 해결되지 않은 장애에 대해 HITL 승인을 거친 자료를 자동 등록하는 사내 게시판입니다."
+      "id": "mcp_channel",
+      "row": 2,
+      "col": 0,
+      "type": "messagebus",
+      "label": "mcp_channel",
+      "sublabel": "채널 JSON",
+      "explanation": "채널(단말·무인공과금기·인터넷/스마트뱅킹) 로그 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "mcp_mci",
+      "row": 2,
+      "col": 1,
+      "type": "messagebus",
+      "label": "mcp_mci",
+      "sublabel": "채널↔내부 MCI",
+      "explanation": "채널에서 내부 서버로 들어오는 MCI 인터페이스 로그 DB를 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "mcp_core_a",
+      "row": 2,
+      "col": 2,
+      "type": "messagebus",
+      "label": "mcp_core_a",
+      "sublabel": "내부서버A FLAT",
+      "explanation": "사내 업무 서버 A(100/400 1세트 + 다중 200/300 호출) 로그 DB를 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "mcp_eai",
+      "row": 2,
+      "col": 3,
+      "type": "messagebus",
+      "label": "mcp_eai",
+      "sublabel": "내부·대외 EAI",
+      "explanation": "서로 다른 내부 서버 간 및 내부↔대외기관 통신을 중계하는 EAI 인터페이스 로그 DB를 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "mcp_core_b",
+      "row": 2,
+      "col": 4,
+      "type": "messagebus",
+      "label": "mcp_core_b",
+      "sublabel": "계정계B FLAT",
+      "explanation": "계정계 원장 서버 B의 송수신 전문 스냅샷 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "layout_server",
+      "row": 3,
+      "col": 2,
+      "type": "backend",
+      "label": "레이아웃 서버",
+      "sublabel": "FLAT 메타 API",
+      "explanation": "거래코드별 FLAT 고정길이 전문 레이아웃 오프셋 정의를 제공하는 메타 API 서버입니다."
     }
   ],
   "boundaries": [
     {
       "kind": "region",
       "label": "에이전트 런타임 (LangGraph)",
-      "wraps": ["chat_ui", "date_guard", "langgraph_core", "viz_subagent", "err_subagent", "checkpointer"]
+      "wraps": ["chat_ui", "date_guard", "langgraph_core", "checkpointer", "viz_subagent", "err_subagent"]
     },
     {
       "kind": "region",
-      "label": "서버별 MCP 병렬 노드 & 메타 계층",
-      "wraps": ["mcp_channel", "mcp_interface", "mcp_core_a", "mcp_core_b", "layout_server"]
+      "label": "지식화 · 게시판",
+      "wraps": ["qna_board", "wiki_vectordb"]
     },
     {
       "kind": "region",
-      "label": "지식화 · 게시판 계층",
-      "wraps": ["wiki_vectordb", "qna_board"]
+      "label": "5대 서버·인터페이스(MCI/EAI) MCP & 레이아웃 메타 계층",
+      "wraps": ["mcp_channel", "mcp_mci", "mcp_core_a", "mcp_eai", "mcp_core_b", "layout_server"]
     }
   ],
   "connections": [
@@ -147,63 +187,42 @@
       "id": "c_user_ui",
       "from": "user",
       "to": "chat_ui",
-      "label": "채팅 / 승인",
+      "label": "채팅/승인",
       "variant": "emphasis"
     },
     {
       "id": "c_ui_guard",
       "from": "chat_ui",
       "to": "date_guard",
-      "label": "최초 검증",
+      "label": "검증",
       "variant": "security"
     },
     {
       "id": "c_guard_core",
       "from": "date_guard",
       "to": "langgraph_core",
-      "label": "당일 통과",
+      "label": "당일통과",
       "variant": "emphasis"
     },
     {
-      "id": "c_core_ckpt",
+      "id": "c_core_board",
       "from": "langgraph_core",
-      "to": "checkpointer",
-      "label": "State 저장",
+      "to": "qna_board",
+      "label": "HITL등록",
+      "variant": "security"
+    },
+    {
+      "id": "c_board_wiki",
+      "from": "qna_board",
+      "to": "wiki_vectordb",
+      "label": "위키화",
       "variant": "dashed"
     },
     {
-      "id": "c_core_m1",
-      "from": "langgraph_core",
-      "to": "mcp_channel",
-      "label": "Fan-out 1",
-      "variant": "emphasis"
-    },
-    {
-      "id": "c_core_m2",
-      "from": "langgraph_core",
-      "to": "mcp_interface",
-      "label": "Fan-out 2",
-      "variant": "emphasis"
-    },
-    {
-      "id": "c_core_m3",
-      "from": "langgraph_core",
-      "to": "mcp_core_a",
-      "label": "Fan-out 3",
-      "variant": "emphasis"
-    },
-    {
-      "id": "c_core_m4",
-      "from": "langgraph_core",
-      "to": "mcp_core_b",
-      "label": "Fan-out 4",
-      "variant": "emphasis"
-    },
-    {
-      "id": "c_core_layout",
-      "from": "langgraph_core",
-      "to": "layout_server",
-      "label": "FLAT API",
+      "id": "c_ui_ckpt",
+      "from": "chat_ui",
+      "to": "checkpointer",
+      "label": "세션",
       "variant": "dashed"
     },
     {
@@ -224,21 +243,49 @@
       "id": "c_err_wiki",
       "from": "err_subagent",
       "to": "wiki_vectordb",
-      "label": "RAG 검색",
+      "label": "RAG",
       "variant": "dashed"
     },
     {
-      "id": "c_core_board",
+      "id": "c_core_m1",
       "from": "langgraph_core",
-      "to": "qna_board",
-      "label": "HITL 등록",
-      "variant": "security"
+      "to": "mcp_channel",
+      "label": "CH",
+      "variant": "emphasis"
     },
     {
-      "id": "c_board_wiki",
-      "from": "qna_board",
-      "to": "wiki_vectordb",
-      "label": "위키 인덱싱",
+      "id": "c_core_m2",
+      "from": "langgraph_core",
+      "to": "mcp_mci",
+      "label": "MCI",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_m3",
+      "from": "langgraph_core",
+      "to": "mcp_core_a",
+      "label": "A",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_m3b",
+      "from": "langgraph_core",
+      "to": "mcp_eai",
+      "label": "EAI",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_m4",
+      "from": "langgraph_core",
+      "to": "mcp_core_b",
+      "label": "B",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_corea_layout",
+      "from": "mcp_core_a",
+      "to": "layout_server",
+      "label": "FLAT API",
       "variant": "dashed"
     }
   ],
@@ -253,17 +300,17 @@
     },
     {
       "dot": "cyan",
-      "title": "서버별 MCP 병렬 노드 & 100~400 복합정렬",
+      "title": "MCI·EAI 분리 5대 MCP & 200↔100 Diff",
       "items": [
-        "mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드 정적 Fan-out → operator.add 병합",
-        "FLAT/XML/JSON 통일 JSON 파싱 + 서버별 100→200→300→400 및 E2E 왕복 시퀀스 정렬"
+        "MCI(채널↔내부) · EAI(내부↔내부·대외) 분리 5대 MCP 정적 Fan-out → operator.add 병합",
+        "100/400(1세트) · 200/300(다중) 정렬 + A의 200 ↔ 인터페이스 100 필드 Diff 비교"
       ]
     },
     {
       "dot": "violet",
-      "title": "병렬 서브그래프 · 클릭 JSON 인스펙터 · HITL",
+      "title": "직사각형 도식 · 클릭 JSON 인스펙터 · HITL",
       "items": [
-        "정상·에러 전 구간 SVG 시퀀스 + 최초 장애 배지 + 화살표 클릭 시 700B 헤더·parsed_body JSON·위키 힌트 표시",
+        "5개 서버 직사각형 박스 내부 100~400 + 최초 장애 배지 + 화살표 클릭 시 200↔100 Diff & JSON 표시",
         "미해결 이슈는 HITL 승인 후 질문게시판 등록 → 추후 위키 RAG 재축적 선순환"
       ]
     }

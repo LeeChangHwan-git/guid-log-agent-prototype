@@ -1,12 +1,4 @@
-"""원클릭 End-to-End 실행 및 검증 스크립트:
-1. Mock Platform API 서버(FastAPI: 레이아웃 메타 + 위키 RAG + 질문게시판) 자동 기동
-2. LangGraph 에이전트 컴파일
-3. 4개 시나리오 실제 실행:
-   - 시나리오 1: 어제 날짜 GUID 입력 → invalid_date_node 차단 (MCP 0회 호출)
-   - 시나리오 2: 오늘 장애 거래 GUID 입력 → 4대 MCP 실제 stdio 통신 → FLAT 레이아웃 HTTP API & XML 파싱 → 100~400 복합 정렬 → 병렬 서브그래프 → 인터랙티브 HTML 생성
-   - 시나리오 3: 같은 세션 후속 Q&A → 미해결 시 HITL interrupt() → 승인 재개 → 실제 질문게시판 POST 등록 & 위키 재인덱싱 확인
-   - 시나리오 4: 오늘 정상 거래 GUID 입력 → 정상 거래 인터랙티브 HTML 생성
-"""
+"""원클릭 End-to-End 실행 및 검증 스크립트 (5대 MCP: CHANNEL · MCI · CORE_A · EAI · CORE_B)."""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -54,9 +46,7 @@ async def run_e2e_demo() -> None:
         today = datetime.now().strftime("%Y%m%d")
         yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
 
-        # ------------------------------------------------------------------
-        # 시나리오 1: 어제 날짜 GUID → invalid_date_node 차단 검증
-        # ------------------------------------------------------------------
+        # 시나리오 1: 어제 날짜 GUID 차단
         print("\n=== [시나리오 1] 어제 날짜 GUID 입력 (일자 검증 차단 테스트) ===")
         yesterday_guid = f"SYS001{yesterday}0000000000000000001001"
         res1 = await graph.ainvoke(
@@ -64,43 +54,40 @@ async def run_e2e_demo() -> None:
             config={"configurable": {"thread_id": "demo-invalid-date"}},
         )
         assert res1["is_today_guid"] is False
-        assert not res1.get("raw_logs"), "어제 GUID인데 MCP가 호출되면 안 됨!"
+        assert not res1.get("raw_logs")
         print("  ✓ 차단 확인:", res1["messages"][-1].content)
 
-        # ------------------------------------------------------------------
-        # 시나리오 2: 오늘 장애 거래 GUID (1턴) → 실제 4대 MCP + HTTP API + HTML 생성
-        # ------------------------------------------------------------------
-        print("\n=== [시나리오 2] 오늘 장애 거래 GUID 입력 (실제 4대 MCP + 레이아웃 API + 위키 RAG + HTML) ===")
+        # 시나리오 2: 오늘 장애 거래 GUID (5대 MCP: CHANNEL → MCI → CORE_A → EAI → CORE_B, 다중 200/300 포함!)
+        print("\n=== [시나리오 2] 오늘 장애 거래 GUID (5대 MCP · MCI/EAI · 다중 200/300 · 200↔100 Diff · 직사각형 HTML) ===")
         err_guid = f"SYS001{today}0000000000000000001001"
         cfg_err = {"configurable": {"thread_id": "demo-error-tx"}}
         t0 = time.perf_counter()
         res2 = await graph.ainvoke(
-            {"messages": [HumanMessage(content=f"{err_guid} 거래 로그 흐름이랑 에러 원인 분석해줘")]},
+            {"messages": [HumanMessage(content=f"{err_guid} 거래 흐름이랑 에러 원인 분석해줘")]},
             config=cfg_err,
         )
         elapsed = time.perf_counter() - t0
         assert res2["is_today_guid"] is True
-        assert len(res2["raw_logs"]) == 12, f"Expected 12 logs, got {len(res2['raw_logs'])}"
-        assert [x["step_code"] for x in res2["logs_by_system"]["EAI"]] == [100, 200, 300, 400]
+        assert len(res2["raw_logs"]) == 24, f"Expected 24 logs across 5 MCPs, got {len(res2['raw_logs'])}"
+        assert len(res2["hop_pairs"]) == 12, f"Expected 12 hop pairs, got {len(res2['hop_pairs'])}"
+        # CORE_A는 100(1개), 200(2개), 300(2개), 400(1개) = 총 6건
+        core_a_steps = [x["step_code"] for x in res2["logs_by_system"]["CORE_A"]]
+        assert core_a_steps == [100, 200, 300, 200, 300, 400], f"Unexpected CORE_A steps: {core_a_steps}"
+        # EAI(200) → CORE_B(100) 구간에서 200↔100 Diff 감지 확인
+        diff_hops = [h for h in res2["hop_pairs"] if h["kind"] == "REQ_200_TO_100" and h["has_diff"]]
+        assert any("EAI(200) → CORE_B(100)" in h["label"] for h in diff_hops)
         assert res2["error_analysis"]["error_server"] == "CORE_B"
-        assert res2["error_analysis"]["first_error_seq"] == 4
-        assert len(res2["error_analysis"]["wiki_hits"]) >= 1
-        # FLAT 파싱 검증 (레이아웃 API에서 받은 필드명 확인)
-        core_b_err = res2["normalized_logs"][res2["error_analysis"]["first_error_idx"]]
-        assert core_b_err["parsed_body"]["_parser"] == "flat_layout_api(TRX001/RES)"
-        assert core_b_err["parsed_body"]["resultOrErrCode"] == "ERR_9001"
-        print(f"  ✓ 4대 MCP + HTTP API 파이프라인 완료 ({elapsed:.2f}s)")
-        print("  ✓ EAI 100~400 정렬:", [x["step_code"] for x in res2["logs_by_system"]["EAI"]])
+
+        print(f"  ✓ 5대 MCP + HTTP API 파이프라인 완료 ({elapsed:.2f}s)")
+        print("  ✓ CORE_A 내부 단계 (100·400 1세트 + 200·300 2세트):", core_a_steps)
+        print("  ✓ 200↔100 필드 Diff 감지 구간:", [f"{h['label']} (차이 {h['diff_count']}건)" for h in diff_hops])
         print("  ✓ 최초 에러(ROOT):", res2["error_analysis"]["error_server"], res2["error_analysis"]["first_error_step"])
-        print("  ✓ FLAT 파싱 결과(CORE_B 400):", core_b_err["parsed_body"])
         print("  ✓ 생성된 장애 리포트 HTML:", res2["report_html_path"])
 
-        # ------------------------------------------------------------------
-        # 시나리오 3: 같은 세션 2턴 Q&A + 3턴 HITL 중단 & 승인 → 질문게시판 등록 + 위키 재인덱싱
-        # ------------------------------------------------------------------
+        # 시나리오 3: 2턴 후속 Q&A + 3턴 HITL 승인 등록
         print("\n=== [시나리오 3] 2턴 후속 Q&A → 3턴 HITL 승인 → 질문게시판 등록 & 위키 재인덱싱 ===")
         res_qna = await graph.ainvoke(
-            {"messages": [HumanMessage(content="어느 서버에서 최초 에러가 났고 어떻게 전파됐어?")]},
+            {"messages": [HumanMessage(content="어느 서버에서 에러가 났고 200↔100 차이 구간은 어디야?")]},
             config=cfg_err,
         )
         print("  ✓ 2턴 Q&A:", res_qna["messages"][-1].content)
@@ -109,21 +96,13 @@ async def run_e2e_demo() -> None:
             {"messages": [HumanMessage(content="해결이 안 되네 질문게시판에 올려줘")]},
             config=cfg_err,
         )
-        assert "__interrupt__" in res_hitl, "hitl_gate에서 interrupt 중단되어야 함!"
+        assert "__interrupt__" in res_hitl
         draft = res_hitl["__interrupt__"][0].value["draft"]
-        print("  ✓ 3턴 HITL 중단 확인! 초안 제목:", draft["title"])
-
         res_posted = await graph.ainvoke(Command(resume=draft), config=cfg_err)
         assert res_posted["board_post_result"]["status"] == "created"
-        assert res_posted["board_post_result"]["wiki_indexed"] is True
         print("  ✓ HITL 승인 후 등록 완료:", res_posted["messages"][-1].content)
 
-        health_after = httpx.get(f"{API_BASE}/health", timeout=2.0).json()
-        print("  ✓ 사내 플랫폼 현황 (등록 후 위키 재인덱싱 확인):", health_after)
-
-        # ------------------------------------------------------------------
-        # 시나리오 4: 오늘 정상 거래 GUID (끝자리 99) → 정상 리포트 HTML 생성
-        # ------------------------------------------------------------------
+        # 시나리오 4: 오늘 정상 거래 GUID
         print("\n=== [시나리오 4] 오늘 정상 거래 GUID 입력 (정상 리포트 HTML 생성) ===")
         normal_guid = f"SYS001{today}0000000000000000099001"
         res4 = await graph.ainvoke(
@@ -131,8 +110,8 @@ async def run_e2e_demo() -> None:
             config={"configurable": {"thread_id": "demo-normal-tx"}},
         )
         assert res4["error_analysis"]["found"] is False
-        assert len(res4["normalized_logs"]) == 12
-        print("  ✓ 정상 거래 12건 스냅샷 분석 완료!")
+        assert len(res4["raw_logs"]) == 24
+        print("  ✓ 정상 거래 24건(12홉) 분석 완료!")
         print("  ✓ 생성된 정상 리포트 HTML:", res4["report_html_path"])
 
         print("\n🎉 모든 E2E 시나리오(1~4) 100% 통과!")

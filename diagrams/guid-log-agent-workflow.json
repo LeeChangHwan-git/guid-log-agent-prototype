@@ -82,29 +82,29 @@
       "col": 1,
       "type": "backend",
       "label": "broadcast_mcp",
-      "sublabel": "4개 MCP 정적 Fan-out",
+      "sublabel": "5대 MCP 정적 Fan-out",
       "tag": "Fan-out + add",
-      "explanation": "일자 검증을 통과한 GUID의 앞 33자리 거래키로 등록된 4개 서버별 MCP 노드(mcp_channel, mcp_interface, mcp_core_a, mcp_core_b)에 정적 병렬 Fan-out을 시작합니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다."
+      "explanation": "일자 검증을 통과한 GUID 앞 33자리로 5대 서버·인터페이스 MCP(CHANNEL, MCI, CORE_A, EAI, CORE_B)에 정적 병렬 Fan-out을 시작합니다. 각 반환 리스트는 operator.add Reducer로 State.raw_logs에 자동 병합됩니다."
     },
     {
       "id": "mcp_fleet",
       "lane": "external",
       "col": 1,
       "type": "messagebus",
-      "label": "4개 MCP 병렬 노드",
-      "sublabel": "channel·I/F·coreA·B",
+      "label": "5대 MCP 병렬 노드",
+      "sublabel": "CH·MCI·A·EAI·B",
       "tag": "Reducer: add",
-      "explanation": "for 루프로 StateGraph에 직접 등록된 서버별 MCP 워커 노드들입니다(mcp_channel: JSON, mcp_interface: XML, mcp_core_a: FLAT, mcp_core_b: FLAT). 각자 담당 DB를 조회해 [로그]를 반환하면 operator.add Reducer가 자동으로 합쳐 normalize_node로 Fan-in 합니다."
+      "explanation": "MCI(채널↔내부)와 EAI(내부↔내부·대외)를 분리해 5대 MCP 서버(mcp_channel, mcp_mci, mcp_core_a, mcp_eai, mcp_core_b)를 병렬 호출합니다. 각 서버는 본요청·응답 100/400(1세트)과 다중 외부송수신 200/300(N세트)을 반환합니다."
     },
     {
       "id": "normalize_node",
       "lane": "orchestrator",
       "col": 2,
       "type": "backend",
-      "label": "파싱·복합정렬",
-      "sublabel": "100~400 · E2E왕복",
+      "label": "파싱·200↔100 Diff",
+      "sublabel": "100~400 · 홉 매칭",
       "tag": "코드 노드",
-      "explanation": "FLAT(레이아웃 API)·XML·JSON 개별부를 통일 JSON으로 파싱한 뒤 2단계 복합 정렬을 수행합니다: ① 서버별(EAI 등) 100(수신요청)→200(송신요청)→300(송신응답)→400(수신응답) 그룹 정렬(logs_by_system), ② 전체 E2E 왕복 시퀀스 정렬(요청 100·200은 경로번호 오름차순, 응답 300·400은 내림차순)."
+      "explanation": "FLAT(레이아웃 API)·XML(루트 평탄화)·JSON 개별부를 통일 JSON으로 파싱하고, 서버별 100/다중 200·300/400 정리 및 송신 200 ↔ 수신 100(및 400↔300) 홉 짝을 매칭해 필드 Diff를 계산합니다."
     },
     {
       "id": "layout_api",
@@ -122,9 +122,9 @@
       "col": 3,
       "type": "frontend",
       "label": "시각화 에이전트",
-      "sublabel": "클릭 SVG · 100~400",
+      "sublabel": "직사각형박스·200↔100",
       "tag": "Subgraph 1",
-      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html)입니다. 정상 요청과 에러 응답(★ROOT 최초 장애 및 전파 구간)을 모두 클릭 가능한 SVG 시퀀스 화살표로 도식화하고 서버별 100→200→300→400 요약을 생성합니다."
+      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html, output_schema=VizOutputState)입니다. 각 서버를 직사각형 박스로 표시하고 내부에 100/400(1세트)·200/300(다중)과 200→100 화살표(DIFF!·★ROOT)를 클릭 가능하게 도식화합니다."
     },
     {
       "id": "err_agent",
@@ -323,11 +323,10 @@
     },
     {
       "dot": "cyan",
-      "title": "State & Reducer · 정적 MCP Fan-out",
+      "title": "5대 MCP(MCI·EAI) & 200↔100 Diff",
       "items": [
-        "broadcast_mcp → mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드 병렬 Fan-out",
-        "raw_logs: Annotated[list, operator.add] — 4개 MCP 병렬 결과를 자동 병합해 normalize_node로 Fan-in",
-        "messages: Annotated[list, add_messages] — 멀티턴 대화 및 에러/HITL 이력 유지"
+        "MCI(채널↔내부) · EAI(내부↔내부·대외) 분리 — 5대 MCP 병렬 Fan-out 후 operator.add 병합",
+        "100/400(본요청·응답 1세트) vs 200/300(다중 하위호출) 정렬 + 송신 200 ↔ 수신 100 필드 Diff 계산"
       ]
     },
     {

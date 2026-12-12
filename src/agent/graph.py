@@ -1,4 +1,4 @@
-"""실제 MCP 통신 + HTTP 레이아웃/위키/게시판 API를 연결한 LangGraph StateGraph 에이전트."""
+"""실제 5대 MCP 통신(CHANNEL, MCI, CORE_A, EAI, CORE_B) + HTTP 레이아웃/위키/게시판 API를 연결한 LangGraph StateGraph 에이전트."""
 
 from collections import defaultdict
 from datetime import datetime
@@ -13,21 +13,63 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from src.agent.html_renderer import (
-    build_sequence_svg,
+    build_hop_table_html,
+    build_rectangular_flow_svg,
     build_standalone_report_html,
-    build_system_summary_html,
 )
 from src.agent.mcp_client import call_mcp_log_server
-from src.agent.parsers import parse_body_to_unified_json
+from src.agent.parsers import compute_body_diff, parse_body_to_unified_json
 from src.schemas import ErrOutputState, InputState, LogAgentState, UnifiedLog, VizOutputState
 
 GUID_PATTERN = re.compile(r"\b[A-Za-z0-9]{36}\b")
+
+# 5대 서버/인터페이스 MCP 목록 (MCI: 채널↔내부, EAI: 내부↔내부·대외)
 MCP_SERVERS = [
     ("mcp_channel", "CHANNEL"),
-    ("mcp_interface", "EAI"),
+    ("mcp_mci", "MCI"),
     ("mcp_core_a", "CORE_A"),
+    ("mcp_eai", "EAI"),
     ("mcp_core_b", "CORE_B"),
 ]
+
+
+def _build_hop_pairs(sorted_logs: list[UnifiedLog]) -> list[dict]:
+    """같은 hop_id의 송신(200)↔수신(100) 및 응답(400)↔수신(300) 쌍을 매칭하고 필드 Diff를 계산합니다."""
+    by_hop: dict[str, list[tuple[int, UnifiedLog]]] = defaultdict(list)
+    for idx, lg in enumerate(sorted_logs):
+        by_hop[lg["hop_id"]].append((idx, lg))
+
+    hop_pairs: list[dict] = []
+    seen_hops: set[str] = set()
+    for idx, lg in enumerate(sorted_logs):
+        hid = lg["hop_id"]
+        if hid in seen_hops:
+            continue
+        seen_hops.add(hid)
+        members = by_hop[hid]
+        if len(members) != 2:
+            continue
+        # 요청 홉: 200(송신) → 100(수신) / 응답 홉: 400(송신) → 300(수신)
+        sender_entry = next(((i, m) for i, m in members if m["step_code"] in (200, 400)), members[0])
+        receiver_entry = next(((i, m) for i, m in members if m["step_code"] in (100, 300)), members[1])
+        s_idx, s_log = sender_entry
+        r_idx, r_log = receiver_entry
+
+        kind = "REQ_200_TO_100" if s_log["step_code"] == 200 else "RES_400_TO_300"
+        diffs = compute_body_diff(s_log["parsed_body"], r_log["parsed_body"])
+        diff_count = sum(1 for d in diffs if d["status"] != "SAME")
+        hop_pairs.append({
+            "hop_id": hid,
+            "kind": kind,
+            "label": f"{s_log['source_system']}({s_log['step_code']}) → {r_log['source_system']}({r_log['step_code']})",
+            "sender_idx": s_idx,
+            "receiver_idx": r_idx,
+            "has_error": bool(s_log["error_code"] or r_log["error_code"]),
+            "has_diff": diff_count > 0,
+            "diff_count": diff_count,
+            "diffs": diffs,
+        })
+    return hop_pairs
 
 
 def build_guid_log_agent(
@@ -97,7 +139,7 @@ def build_guid_log_agent(
     def broadcast_mcp(state: LogAgentState):
         return {}
 
-    # 2. 서버별 실제 MCP 호출 노드 팩토리 (async 병렬 실행!)
+    # 2. 서버별 실제 MCP 호출 노드 팩토리 (5대 비동기 병렬 실행)
     def make_mcp_node(node_name: str, server_name: str):
         async def _fetch(state: LogAgentState):
             logs = await call_mcp_log_server(server_name, state["tx_key"])
@@ -106,7 +148,7 @@ def build_guid_log_agent(
         _fetch.__name__ = node_name
         return _fetch
 
-    # 3. 결정론적 파싱(FLAT 레이아웃 HTTP API / XML / JSON) + 2단계 복합 정렬
+    # 3. 결정론적 파싱 + 100/200/300/400 복합 정렬 + 200↔100 / 400↔300 홉 매칭 & Diff
     async def normalize_node(state: LogAgentState):
         parsed: list[UnifiedLog] = []
         for log in state["raw_logs"]:
@@ -114,32 +156,36 @@ def build_guid_log_agent(
             item["parsed_body"] = await parse_body_to_unified_json(platform_api_base, log)
             parsed.append(item)
 
+        # ① 서버별 그룹 정렬 (100 → 200#1 → 300#1 → 200#2 → 300#2 → 400)
         grouped: dict[str, list[UnifiedLog]] = defaultdict(list)
         for item in parsed:
             grouped[item["source_system"]].append(item)
         logs_by_system = {
-            srv: sorted(items, key=lambda x: (x["seq_no"], x["step_code"], x["timestamp"]))
+            srv: sorted(items, key=lambda x: (x["timestamp"], x["seq_no"], x["call_seq"], x["step_code"]))
             for srv, items in grouped.items()
         }
 
-        def e2e_sort_key(x: UnifiedLog):
-            is_res = 1 if x["step_code"] in (300, 400) else 0
-            seq_order = -x["seq_no"] if is_res else x["seq_no"]
-            return (is_res, seq_order, x["step_code"], x["timestamp"])
+        # ② 전체 E2E 타임라인 정렬 (다중 200~300 호출 순서를 보존하기 위해 timestamp + seq_no + step_code 기준)
+        e2e_sorted = sorted(parsed, key=lambda x: (x["timestamp"], x["seq_no"], x["call_seq"], x["step_code"]))
+
+        # ③ 200↔100 (요청 전달) 및 400↔300 (응답 반환) 홉 쌍 매칭 + 필드 Diff 계산
+        hop_pairs = _build_hop_pairs(e2e_sorted)
 
         return {
             "logs_by_system": logs_by_system,
-            "normalized_logs": sorted(parsed, key=e2e_sort_key),
+            "normalized_logs": e2e_sorted,
+            "hop_pairs": hop_pairs,
             "wiki_rag_hits": [],
         }
 
-    # 4-A. 서브그래프 1: viz_agent (SVG 도식화 → 서버별 요약 HTML)
+    # 4-A. 서브그래프 1: viz_agent (직사각형 박스 SVG 도식화 → 200↔100 홉 요약 HTML)
     def viz_build_diagram(state: LogAgentState):
-        return {"flow_diagram_svg": build_sequence_svg(state["normalized_logs"])}
+        svg = build_rectangular_flow_svg(state["normalized_logs"], state["hop_pairs"])
+        return {"flow_diagram_svg": svg}
 
     def viz_render_html(state: LogAgentState):
-        summary = build_system_summary_html(state["logs_by_system"], state["normalized_logs"])
-        return {"flow_html": summary}
+        hop_html = build_hop_table_html(state["hop_pairs"])
+        return {"flow_html": hop_html}
 
     viz_builder = StateGraph(LogAgentState, output_schema=VizOutputState)
     viz_builder.add_node("viz_build_diagram", viz_build_diagram)
@@ -149,7 +195,7 @@ def build_guid_log_agent(
     viz_builder.add_edge("viz_render_html", END)
     viz_subgraph = viz_builder.compile()
 
-    # 4-B. 서브그래프 2: err_agent (ReAct 루프: err_model ↔ err_wiki_tools 실제 HTTP 위키 RAG 검색)
+    # 4-B. 서브그래프 2: err_agent (ReAct 루프: err_model ↔ err_wiki_tools)
     def err_model(state: LogAgentState):
         errs = [(i, l) for i, l in enumerate(state["normalized_logs"]) if l["error_code"]]
         if not errs:
@@ -158,6 +204,7 @@ def build_guid_log_agent(
                     "found": False,
                     "first_error_idx": -1,
                     "propagation_path": "",
+                    "req_diff_hops": [],
                     "wiki_hits": [],
                     "wiki_rag_hint": "정상 거래 (에러 없음)",
                 }
@@ -167,7 +214,8 @@ def build_guid_log_agent(
             return {}
 
         first_idx, first = errs[0]
-        propagation = [f"#{i+1} {e['source_system']}({e['step_code']})" for i, e in errs]
+        propagation = [f"{e['source_system']}({e['step_code']})" for _, e in errs]
+        req_diff_hops = [h["label"] for h in state["hop_pairs"] if h["kind"] == "REQ_200_TO_100" and h["has_diff"]]
         hints = [f"[{h['id']}] {h['title']} — {h['resolution']}" for h in state["wiki_rag_hits"]]
         return {
             "error_analysis": {
@@ -179,6 +227,7 @@ def build_guid_log_agent(
                 "error_code": first["error_code"],
                 "error_message": first["error_message"],
                 "propagation_path": " → ".join(propagation),
+                "req_diff_hops": req_diff_hops,
                 "wiki_hits": state["wiki_rag_hits"],
                 "wiki_rag_hint": " | ".join(hints),
             }
@@ -220,8 +269,9 @@ def build_guid_log_agent(
                 tx_key=state["tx_key"],
                 guid_date=state["guid_date"],
                 normalized_logs=state["normalized_logs"],
+                hop_pairs=state["hop_pairs"],
                 flow_diagram_svg=state["flow_diagram_svg"],
-                system_summary_html=state["flow_html"],
+                hop_summary_html=state["flow_html"],
                 error_analysis=err,
             )
             tag = "error" if err.get("found") else "normal"
@@ -229,15 +279,16 @@ def build_guid_log_agent(
             out_file.write_text(report, encoding="utf-8")
 
             if err.get("found"):
+                diff_note = f" / 200↔100 차이 감지: {', '.join(err['req_diff_hops'])}" if err.get("req_diff_hops") else ""
                 msg = (
-                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건 스냅샷 분석 완료! "
-                    f"최초 에러: {err['error_server']} {err['first_error_step']} ({err['error_code']}). "
-                    f"인터랙티브 리포트 저장: {out_file}"
+                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건({len(state['hop_pairs'])}개 홉) 분석 완료! "
+                    f"최초 에러: {err['error_server']} {err['first_error_step']} ({err['error_code']}){diff_note}. "
+                    f"인터랙티브 리포트: {out_file}"
                 )
             else:
                 msg = (
-                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건 스냅샷 분석 완료! "
-                    f"모든 구간 정상 완료. 인터랙티브 리포트 저장: {out_file}"
+                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건({len(state['hop_pairs'])}개 홉) 정상 완료! "
+                    f"인터랙티브 리포트: {out_file}"
                 )
             return {
                 "report_html": report,
@@ -252,7 +303,7 @@ def build_guid_log_agent(
             reply = (
                 f"[후속 Q&A] 최초 장애는 경로 {err['first_error_seq']:03d} {err['error_server']} "
                 f"[{err['first_error_step']}]에서 발생했고 ({err['propagation_path']}) 순으로 전파되었습니다. "
-                f"위키 힌트: {err['wiki_rag_hint']}"
+                f"200↔100 필드 차이 구간: {err.get('req_diff_hops')}. 위키 힌트: {err['wiki_rag_hint']}"
             )
         else:
             reply = f"[후속 Q&A] 해당 거래({state['guid']})는 총 {len(state['normalized_logs'])}건 모두 정상 완료되었습니다."
@@ -269,7 +320,7 @@ def build_guid_log_agent(
             "tx_key": state["tx_key"],
             "error_summary": err,
             "selected_steps": [
-                f"{l['seq_no']:03d}|{l['source_system']}|{l['step_code']}|{l['from_system']}->{l['to_system']}|{l['error_code'] or 'OK'}"
+                f"{l['seq_no']:03d}|{l['source_system']}|{l['step_code']}(#{l['call_seq']})|{l['from_system']}->{l['to_system']}|{l['error_code'] or 'OK'}"
                 for l in state["normalized_logs"]
             ],
         }
@@ -295,7 +346,7 @@ def build_guid_log_agent(
             ],
         }
 
-    # 7. 메인 StateGraph 조립
+    # 7. 메인 StateGraph 조립 (5대 MCP 병렬 노드)
     builder = StateGraph(LogAgentState, input_schema=InputState)
     builder.add_node("intake_router", intake_router)
     builder.add_node("invalid_date_node", invalid_date_node)

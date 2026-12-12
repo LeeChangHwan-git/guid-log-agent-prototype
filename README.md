@@ -43,7 +43,7 @@ python3 -m venv .venv
 .venv/bin/python run_demo.py
 ```
 
-실행하면 Mock Platform API(`127.0.0.1:18080`)와 4대 Mock MCP 서버(`CHANNEL`, `EAI`, `CORE_A`, `CORE_B`)를 실제로 연동해 4개 시나리오(어제 GUID 차단 → 오늘 장애 거래 분석 → 후속 Q&A & HITL 게시판 등록/위키 재인덱싱 → 오늘 정상 거래 분석)를 검증하고 `output/report_*.html`을 생성합니다.
+실행하면 Mock Platform API(`127.0.0.1:18080`)와 **5대 Mock MCP 서버(`CHANNEL`, `MCI`, `CORE_A`, `EAI`, `CORE_B`)**를 실제로 연동해 4개 시나리오(어제 GUID 차단 → 오늘 장애 거래 24건/12홉 · `200↔100` Diff · 직사각형 박스 HTML 생성 → 후속 Q&A & HITL 게시판 등록/위키 재인덱싱 → 오늘 정상 거래 분석)를 검증하고 `output/report_*.html`을 생성합니다.
 
 ---
 
@@ -53,18 +53,20 @@ python3 -m venv .venv
 flowchart LR
     U["사용자 자연어 채팅<br/>InputState: messages"] --> R{"진입 · 일자 라우터<br/>GUID 추출 및 일자==오늘"}
     R -->|"일자 불일치 / 형식오류"| ERR["에러 응답 노드<br/>invalid_date_node → END"]
-    R -->|"오늘 GUID 33자"| B0["broadcast_mcp<br/>정적 병렬 Fan-out"]
-    B0 --> M1["mcp_channel<br/>JSON"]
-    B0 --> M2["mcp_interface<br/>XML"]
-    B0 --> M3["mcp_core_a<br/>FLAT"]
-    B0 --> M4["mcp_core_b<br/>FLAT"]
-    M1 -->|"operator.add"| N["파싱 · 복합정렬 코드 노드<br/>FLAT/XML/JSON + 서버별 100·200·300·400 + E2E 왕복정렬"]
+    R -->|"오늘 GUID 33자"| B0["broadcast_mcp<br/>5대 MCP 정적 Fan-out"]
+    B0 --> M1["mcp_channel<br/>채널 JSON"]
+    B0 --> M2["mcp_mci<br/>채널↔내부 MCI"]
+    B0 --> M3["mcp_core_a<br/>내부서버 A"]
+    B0 --> M4["mcp_eai<br/>내부↔내부·대외 EAI"]
+    B0 --> M5["mcp_core_b<br/>계정계 B"]
+    M1 -->|"operator.add"| N["파싱 · 복합정렬 · 200↔100 Diff<br/>100/400 1세트 · 200/300 다중 · 홉 매칭"]
     M2 -->|"operator.add"| N
     M3 -->|"operator.add"| N
     M4 -->|"operator.add"| N
-    N -->|"병렬 Fan-out 1"| V["시각화 서브그래프<br/>정상·에러 SVG 도식화 + 클릭 JSON"]
+    M5 -->|"operator.add"| N
+    N -->|"병렬 Fan-out 1"| V["시각화 서브그래프<br/>직사각형 서버박스 + 100~400 + 화살표"]
     N -->|"병렬 Fan-out 2"| E["에러분석 서브에이전트<br/>최초에러·전파·위키 RAG"]
-    V --> M["인터랙티브 HTML 통합 & Q&A<br/>에러배지 + 클릭 JSON 인스펙터"]
+    V --> M["인터랙티브 HTML 통합 & Q&A<br/>에러배지 + 200↔100 Diff + JSON 인스펙터"]
     E --> M
     R -->|"후속 질문"| M
     M -->|"해결 완료"| OUT["통합 HTML & 답변"]

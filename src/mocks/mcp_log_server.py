@@ -35,7 +35,7 @@ def create_server(server_name: str) -> MCPServer:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Mock MCP Log Server")
-    parser.add_argument("--server", required=True, choices=["CHANNEL", "EAI", "CORE_A", "CORE_B"])
+    parser.add_argument("--server", required=True, choices=["CHANNEL", "MCI", "CORE_A", "EAI", "CORE_B"])
     args = parser.parse_args()
     server = create_server(args.server)
     server.run(transport="stdio")
