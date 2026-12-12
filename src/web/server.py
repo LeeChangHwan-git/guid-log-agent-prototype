@@ -19,6 +19,7 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from src.agent.graph import build_guid_log_agent
+from src.agent.llm import get_llm_status
 from src.mocks.mock_platform_api import (
     BOARD_POSTS,
     WIKI_DOCS,
@@ -65,6 +66,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
         yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
         return {
             "server_today": today,
+            "llm": get_llm_status(),
             "examples": [
                 {
                     "id": "err_today",
@@ -144,6 +146,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
             "interrupt_payload": interrupt_payload,
             "board_count": len(BOARD_POSTS),
             "wiki_count": len(WIKI_DOCS),
+            "llm": get_llm_status(),
         }
 
     @app.post("/api/hitl/resume")
@@ -157,6 +160,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
             "board_post_result": result.get("board_post_result"),
             "board_count": len(BOARD_POSTS),
             "wiki_count": len(WIKI_DOCS),
+            "llm": get_llm_status(),
         }
 
     return app

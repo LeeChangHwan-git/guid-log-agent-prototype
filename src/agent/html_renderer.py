@@ -220,6 +220,11 @@ def build_standalone_report_html(
             f'<div class="wiki-res">{html_lib.escape(h["resolution"])}</div></div>'
             for h in error_analysis.get("wiki_hits", [])
         )
+        llm_diag = error_analysis.get("llm_diagnosis") or ""
+        llm_diag_html = (
+            f'<div class="diag-kv"><b>✦ Claude AI 진단</b><span style="white-space:pre-line;">{html_lib.escape(str(llm_diag))}</span></div>'
+            if llm_diag else ""
+        )
         diag_popover_html = f"""
         <div id="diag-popover" class="popover diag-pop">
           <div class="pop-head">
@@ -227,6 +232,7 @@ def build_standalone_report_html(
             <button type="button" class="icon-btn" onclick="window.__closePopovers()">✕</button>
           </div>
           <div class="pop-body">
+            {llm_diag_html}
             <div class="diag-kv"><b>최초 발생</b><span>{html_lib.escape(str(error_analysis['error_server']))} [{html_lib.escape(str(error_analysis['first_error_step']))}] · <code>{html_lib.escape(str(error_analysis['error_code']))}</code></span></div>
             <div class="diag-kv"><b>사유</b><span>{html_lib.escape(str(error_analysis['error_message']))}</span></div>
             <div class="diag-kv"><b>전파 경로</b><span class="mono">{html_lib.escape(str(error_analysis['propagation_path']))}</span></div>

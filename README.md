@@ -21,6 +21,7 @@ guid-log-agent-prototype/
 │   │   ├── mcp_log_server.py              # 공식 MCP SDK 기반 서버별 Mock MCP 서버 (stdio)
 │   │   └── mock_platform_api.py           # FastAPI Mock 서버 (FLAT 레이아웃 API · 위키 RAG · 질문게시판)
 │   ├── agent/
+│   │   ├── llm.py                         # Anthropic Claude (ChatAnthropic) 연동 + 미설정 시 Mock 폴백
 │   │   ├── mcp_client.py                  # 공식 MCP ClientSession 비동기 호출기
 │   │   ├── parsers.py                     # FLAT(HTTP 레이아웃 API) · XML(xmltodict) · JSON 결정론적 파서
 │   │   ├── html_renderer.py               # 직사각형 서버박스 · 200↔100 Diff · JSON 인스펙터 HTML 생성기
@@ -47,6 +48,9 @@ guid-log-agent-prototype/
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+# (선택) 실제 Claude 연결 시 .env 생성 (미설정 시 규칙 기반 Mock 폴백)
+cp .env.example .env
+# .env 파일에 ANTHROPIC_API_KEY 입력 후 실행
 .venv/bin/python run_web.py
 ```
 

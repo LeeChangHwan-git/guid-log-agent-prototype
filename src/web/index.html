@@ -61,6 +61,13 @@
   }
   .guid-pill.ok { border-color: rgba(16,185,129,.45); color: #34d399; }
   .guid-pill.err { border-color: rgba(239,68,68,.55); color: #f87171; }
+  .llm-pill {
+    font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid rgba(139, 92, 246, 0.5); background: rgba(139, 92, 246, 0.14); color: #c4b5fd;
+    white-space: nowrap;
+  }
+  .llm-pill.mock { border-color: var(--border); background: var(--panel2); color: var(--muted); }
+  html[data-theme="light"] .llm-pill { color: #6d28d9; }
   .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .nav-btn {
     border: 1px solid var(--border); background: var(--panel2); color: var(--text);
@@ -147,6 +154,17 @@
     background: rgba(56, 189, 248, 0.14); padding: 1px 4px; border-radius: 4px;
     overflow-wrap: anywhere;
   }
+  .bubble h4 { margin: 8px 0 4px; font-size: 12.5px; font-weight: 800; color: var(--accent); }
+  .bubble h4:first-child { margin-top: 0; }
+  .bubble blockquote {
+    margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--accent);
+    background: rgba(56, 189, 248, 0.08); border-radius: 0 6px 6px 0; font-size: 12px;
+  }
+  .bubble table.md-tbl { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 11.5px; }
+  .bubble table.md-tbl th, .bubble table.md-tbl td {
+    border: 1px solid var(--border); padding: 4px 6px; text-align: left; word-break: break-word;
+  }
+  .bubble table.md-tbl th { background: var(--panel2); color: var(--muted); font-size: 10.5px; }
   .msg-row.user .bubble code { background: rgba(255,255,255,0.2); }
 
   /* 인라인 HITL 승인 카드 */
@@ -303,6 +321,7 @@
     <div class="brand">
       <div class="logo">G</div>
       <h1>GUID Log Agent</h1>
+      <span id="nav-llm-pill" class="llm-pill mock">LLM 확인 중</span>
       <span id="nav-guid-pill" class="guid-pill">대기 중</span>
     </div>
     <div class="nav-actions">
@@ -404,11 +423,44 @@
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
 
-  function renderMarkdownLite(text) {
-    return escapeHtml(text)
+  function inlineMd(s) {
+    return escapeHtml(s)
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\n/g, '<br/>');
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  function renderMarkdownLite(text) {
+    const lines = String(text).split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*\|.+\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s\-:|]+\|\s*$/.test(lines[i + 1])) {
+        const headers = line.trim().slice(1, -1).split('|').map(c => `<th>${inlineMd(c.trim())}</th>`).join('');
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length && /^\s*\|.+\|\s*$/.test(lines[i])) {
+          const cells = lines[i].trim().slice(1, -1).split('|').map(c => `<td>${inlineMd(c.trim())}</td>`).join('');
+          bodyRows.push(`<tr>${cells}</tr>`);
+          i++;
+        }
+        out.push(`<table class="md-tbl"><thead><tr>${headers}</tr></thead><tbody>${bodyRows.join('')}</tbody></table>`);
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(line)) {
+        out.push(`<h4>${inlineMd(line.replace(/^#{1,4}\s+/, ''))}</h4>`);
+      } else if (/^>\s?/.test(line)) {
+        out.push(`<blockquote>${inlineMd(line.replace(/^>\s?/, ''))}</blockquote>`);
+      } else if (/^---+$/.test(line.trim())) {
+        out.push('<hr style="border:none;border-top:1px solid var(--border);margin:6px 0;"/>');
+      } else if (line.trim() === '') {
+        out.push('<div style="height:5px;"></div>');
+      } else {
+        out.push(`<div>${inlineMd(line)}</div>`);
+      }
+      i++;
+    }
+    return out.join('');
   }
 
   function appendMessage(role, text, metaText = '') {
@@ -442,6 +494,8 @@
       <h4>🛑 HITL 승인 — 질문게시판 초안</h4>
       <label>제목 (수정 가능)</label>
       <input type="text" class="hitl-input" id="hitl-title-input" value="${escapeHtml(draft.title || '')}" />
+      <label>문의 본문 (수정 가능)</label>
+      <textarea class="hitl-input" id="hitl-body-input" rows="4" style="resize:vertical;font-family:inherit;line-height:1.45;">${escapeHtml(draft.body || '')}</textarea>
       <label>포함 스냅샷 (${(draft.selected_steps || []).length}건)</label>
       <div class="hitl-steps">${(draft.selected_steps || []).map(escapeHtml).join('<br/>')}</div>
       <div class="hitl-actions">
@@ -454,12 +508,16 @@
     scroll.scrollTop = scroll.scrollHeight;
 
     card.querySelector('#btn-hitl-ok').onclick = async () => {
-      const updated = { ...draft, title: card.querySelector('#hitl-title-input').value.trim() || draft.title };
-      card.querySelectorAll('button, input').forEach(el => el.disabled = true);
+      const updated = {
+        ...draft,
+        title: card.querySelector('#hitl-title-input').value.trim() || draft.title,
+        body: card.querySelector('#hitl-body-input').value.trim() || draft.body || '',
+      };
+      card.querySelectorAll('button, input, textarea').forEach(el => el.disabled = true);
       await resumeHitl(true, updated);
     };
     card.querySelector('#btn-hitl-no').onclick = async () => {
-      card.querySelectorAll('button, input').forEach(el => el.disabled = true);
+      card.querySelectorAll('button, input, textarea').forEach(el => el.disabled = true);
       await resumeHitl(false, null);
     };
   }
@@ -534,7 +592,8 @@
         body: JSON.stringify({ thread_id: threadId, message: trimmed }),
       });
       const data = await res.json();
-      appendMessage('ai', data.reply, `${data.elapsed_ms}ms`);
+      const llmTag = data.llm && data.llm.enabled ? `✦ ${data.llm.model}` : 'Mock';
+      appendMessage('ai', data.reply, `${llmTag} · ${data.elapsed_ms}ms`);
       updateCounters(data.board_count, data.wiki_count);
 
       if (data.has_report && data.report_html) {
@@ -656,6 +715,15 @@
     const stData = await stRes.json();
     exampleList = exData.examples;
     updateCounters(stData.board_count, stData.wiki_count);
+
+    const llmPill = document.getElementById('nav-llm-pill');
+    if (exData.llm && exData.llm.enabled) {
+      llmPill.textContent = `✦ Claude · ${exData.llm.model}`;
+      llmPill.className = 'llm-pill';
+    } else {
+      llmPill.textContent = 'Mock 모드';
+      llmPill.className = 'llm-pill mock';
+    }
 
     const shortLabels = {
       err_today: '오늘 장애 거래',

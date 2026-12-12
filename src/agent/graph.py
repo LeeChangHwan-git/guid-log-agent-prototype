@@ -18,6 +18,11 @@ from src.agent.html_renderer import (
     build_rectangular_flow_svg,
     build_standalone_report_html,
 )
+from src.agent.llm import (
+    analyze_error_with_claude,
+    answer_with_claude,
+    draft_board_post_with_claude,
+)
 from src.agent.mcp_client import call_mcp_log_server
 from src.agent.parsers import compute_body_diff, parse_body_to_unified_json
 from src.schemas import ErrOutputState, InputState, LogAgentState, UnifiedLog, VizOutputState
@@ -299,8 +304,8 @@ def build_guid_log_agent(
     viz_builder.add_edge("viz_render_html", END)
     viz_subgraph = viz_builder.compile()
 
-    # 4-B. 서브그래프 2: err_agent (ReAct 루프: err_model ↔ err_wiki_tools)
-    def err_model(state: LogAgentState):
+    # 4-B. 서브그래프 2: err_agent (ReAct 루프: err_model ↔ err_wiki_tools + Claude 진단)
+    async def err_model(state: LogAgentState):
         errs = [(i, l) for i, l in enumerate(state["normalized_logs"]) if l["error_code"]]
         if not errs:
             return {
@@ -311,6 +316,7 @@ def build_guid_log_agent(
                     "req_diff_hops": [],
                     "wiki_hits": [],
                     "wiki_rag_hint": "정상 거래 (에러 없음)",
+                    "llm_diagnosis": "",
                 }
             }
 
@@ -321,21 +327,23 @@ def build_guid_log_agent(
         propagation = [f"{e['source_system']}({e['step_code']})" for _, e in errs]
         req_diff_hops = [h["label"] for h in state["hop_pairs"] if h["kind"] == "REQ_200_TO_100" and h["has_diff"]]
         hints = [f"[{h['id']}] {h['title']} — {h['resolution']}" for h in state["wiki_rag_hits"]]
-        return {
-            "error_analysis": {
-                "found": True,
-                "first_error_idx": first_idx,
-                "first_error_seq": first["seq_no"],
-                "first_error_step": first["step_label"],
-                "error_server": first["source_system"],
-                "error_code": first["error_code"],
-                "error_message": first["error_message"],
-                "propagation_path": " → ".join(propagation),
-                "req_diff_hops": req_diff_hops,
-                "wiki_hits": state["wiki_rag_hits"],
-                "wiki_rag_hint": " | ".join(hints),
-            }
+        analysis = {
+            "found": True,
+            "first_error_idx": first_idx,
+            "first_error_seq": first["seq_no"],
+            "first_error_step": first["step_label"],
+            "error_server": first["source_system"],
+            "error_code": first["error_code"],
+            "error_message": first["error_message"],
+            "propagation_path": " → ".join(propagation),
+            "req_diff_hops": req_diff_hops,
+            "wiki_hits": state["wiki_rag_hits"],
+            "wiki_rag_hint": " | ".join(hints),
         }
+        llm_diag = await analyze_error_with_claude(state, analysis)
+        if llm_diag:
+            analysis["llm_diagnosis"] = llm_diag
+        return {"error_analysis": analysis}
 
     def err_route_tools(state: LogAgentState) -> Literal["err_wiki_tools", "__end__"]:
         errs = [l for l in state["normalized_logs"] if l["error_code"]]
@@ -363,9 +371,10 @@ def build_guid_log_agent(
     err_builder.add_edge("err_wiki_tools", "err_model")
     err_subgraph = err_builder.compile()
 
-    # 5. Fan-in 통합 인터랙티브 HTML 생성 & 데이터 기반 멀티턴 Q&A
-    def merge_qa(state: LogAgentState):
+    # 5. Fan-in 통합 인터랙티브 HTML 생성 & 실제 Claude 기반 멀티턴 Q&A (미설정 시 규칙 폴백)
+    async def merge_qa(state: LogAgentState):
         err = state["error_analysis"]
+        last_q = state["messages"][-1].content if state.get("messages") else ""
 
         if not state.get("report_html"):
             report = build_standalone_report_html(
@@ -382,19 +391,26 @@ def build_guid_log_agent(
             out_file = out_dir / f"report_{tag}_{state['tx_key'][-8:]}.html"
             out_file.write_text(report, encoding="utf-8")
 
-            if err.get("found"):
+            if err.get("found") and err.get("llm_diagnosis"):
+                msg = (
+                    f"**장애 감지 · `{err['error_code']}`** (`{err['error_server']}` · {len(state['normalized_logs'])}건/{len(state['hop_pairs'])}홉)\n\n"
+                    f"{err['llm_diagnosis']}\n\n"
+                    f"우측 도식에서 박스나 **`DIFF!`** 화살표를 클릭해 100개 필드를 비교하거나 궁금한 점을 이어서 질문하세요."
+                )
+            elif not err.get("found"):
+                claude_brief = await answer_with_claude(state, last_q, is_initial_report=True)
+                msg = claude_brief or (
+                    f"**정상 완료** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
+                    f"• `CHANNEL → MCI → CORE_A(200/300 ×2) → EAI → CORE_B` 전 구간 정상\n\n"
+                    f"우측 도식 박스를 클릭해 100개 전문 필드를 조회하거나 궁금한 구간을 질문하세요."
+                )
+            else:
                 diff_note = f"\n• **200↔100 차이**: {', '.join(err['req_diff_hops'])} (100개 중 2개)" if err.get("req_diff_hops") else ""
                 msg = (
                     f"**장애 감지 · `{err['error_code']}`** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
                     f"• **최초 원인**: `{err['error_server']}` `[{err['first_error_step']}]` — {err['error_message']}{diff_note}\n"
                     f"• **조치 요약**: {err['wiki_rag_hint']}\n\n"
                     f"우측 도식에서 박스나 **`DIFF!`** 화살표를 클릭해 100개 필드를 검색·비교하거나 아래에서 질문하세요."
-                )
-            else:
-                msg = (
-                    f"**정상 완료** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
-                    f"• `CHANNEL → MCI → CORE_A(200/300 ×2) → EAI → CORE_B` 전 구간 정상\n\n"
-                    f"우측 도식 박스를 클릭해 100개 전문 필드를 조회하거나 궁금한 구간을 질문하세요."
                 )
             return {
                 "report_html": report,
@@ -403,20 +419,28 @@ def build_guid_log_agent(
             }
 
         if state.get("need_board_post"):
-            return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 정리했습니다. 아래 승인 카드에서 확인 후 등록해 주세요.")]}
+            return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 Claude가 정리했습니다. 아래 승인 카드에서 확인·수정 후 등록해 주세요.")]}
 
-        last_q = state["messages"][-1].content if state.get("messages") else ""
-        reply = _answer_followup_from_state(last_q, state)
+        claude_reply = await answer_with_claude(state, last_q, is_initial_report=False)
+        reply = claude_reply or _answer_followup_from_state(last_q, state)
         return {"messages": [AIMessage(content=reply)]}
 
     def route_after_qa(state: LogAgentState) -> Literal["hitl_gate", "__end__"]:
         return "hitl_gate" if state.get("need_board_post") else END
 
-    # 6. HITL 승인 게이트 (승인/수정/취소 모두 지원) & 실제 HTTP 질문게시판 등록
-    def hitl_gate(state: LogAgentState):
+    # 6. HITL 승인 게이트 (Claude 초안 작성 + 승인/수정/취소 지원) & 실제 HTTP 질문게시판 등록
+    async def hitl_gate(state: LogAgentState):
         err = state["error_analysis"]
+        claude_draft = await draft_board_post_with_claude(state)
+        default_title = f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', 'NORMAL')} 분석 요청"
+        default_body = (
+            f"1) 거래 식별키: {state['tx_key']} (일자 {state['guid_date']})\n"
+            f"2) 최초 장애: {err.get('error_server', '-')} [{err.get('first_error_step', '-')}] {err.get('error_code', 'OK')} — {err.get('error_message', '정상')}\n"
+            f"3) 200↔100 Diff 구간: {', '.join(err.get('req_diff_hops') or []) or '없음'}"
+        )
         draft = {
-            "title": f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', 'NORMAL')} 분석 요청",
+            "title": (claude_draft or {}).get("title") or default_title,
+            "body": (claude_draft or {}).get("body") or default_body,
             "tx_key": state["tx_key"],
             "error_summary": err,
             "selected_steps": [

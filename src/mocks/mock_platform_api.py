@@ -47,6 +47,7 @@ BOARD_POSTS: list[dict] = []
 
 class BoardPostRequest(BaseModel):
     title: str
+    body: str = ""
     tx_key: str
     error_summary: dict
     selected_steps: list[str]
