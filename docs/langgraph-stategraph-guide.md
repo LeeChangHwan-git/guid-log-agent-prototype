@@ -44,9 +44,13 @@ flowchart TD
     mcp_core_a -->|"Fan-in + operator.add"| normalize_node
     mcp_core_b -->|"Fan-in + operator.add"| normalize_node
     normalize_node -->|"Fan-out 1"| viz_agent["viz_agent<br/>시각화 서브에이전트"]
-    normalize_node -->|"Fan-out 2"| err_agent["err_agent<br/>에러분석 서브에이전트 + 위키 RAG"]
+    normalize_node -->|"Fan-out 2"| err_model
+    subgraph err_agent["err_agent (ReAct 서브그래프 / create_agent 교체 영역)"]
+        err_model["err_model<br/>장애 원인 추론"] -.->|"RAG 필요 시"| err_wiki_tools["err_wiki_tools<br/>위키 RAG 검색 도구"]
+        err_wiki_tools --> err_model
+    end
     viz_agent -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
-    err_agent -->|"Fan-in"| merge_qa
+    err_model -->|"Fan-in"| merge_qa
     merge_qa -.->|"Conditional Edge: 해결 완료"| E1(("END"))
     merge_qa -.->|"Conditional Edge: 미해결 시"| hitl_gate["hitl_gate<br/>HITL interrupt 자료 승인 대기"]
     hitl_gate -->|"승인 후 재개 Command.resume"| qna_board["qna_board<br/>질문게시판 등록"]
@@ -80,6 +84,7 @@ class LogAgentState(InputState):
     raw_logs: Annotated[list[UnifiedLog], operator.add]       # Reducer 2: 병렬 리스트 합치기
     logs_by_system: dict[str, list[UnifiedLog]]               # 서버별(EAI 등) 100→200→300→400 정렬
     normalized_logs: list[UnifiedLog]                         # 전체 E2E 왕복 시퀀스 복합 정렬
+    wiki_rag_hits: list[str]                                  # err_agent 내부 위키 RAG 검색 결과
     flow_html: str                                            # 기본 Reducer: 덮어쓰기
     error_analysis: dict                                      # 기본 Reducer: 덮어쓰기
     report_html: str                                          # 기본 Reducer: 덮어쓰기
@@ -205,7 +210,27 @@ final = graph.invoke(Command(resume=approved_draft), config=config)
 
 ---
 
-## 6. 다음 학습 · 구현 확장 체크리스트
+## 6. `create_agent` vs 직접 조립 `StateGraph` & 하이브리드 패턴 (`xray=True`)
+
+수업이나 빠른 프로토타입에서 자주 쓰는 **`from langchain.agents import create_agent`**도 내부적으로 LangGraph `StateGraph`를 자동 컴파일해 주므로 `.get_graph().draw_mermaid_png()`가 바로 동작합니다.
+
+### 언제 무엇을 써야 할까요?
+
+| 구분 | `create_agent` (고수준 자동 API) | 직접 조립 `StateGraph` | **하이브리드 (본 프로젝트 채택)** |
+| :--- | :--- | :--- | :--- |
+| **자동 생성 구조** | 단일 ReAct 루프 (`START → model ↔ tools → END`) | 원하는 노드·분기·병렬 흐름을 자유롭게 설계 | **바깥 뼈대 `StateGraph` + 안쪽 서브노드 `create_agent`** |
+| **적합한 작업** | LLM이 도구를 자유롭게 골라가며 문제를 푸는 챗봇 | 100% 지켜야 하는 검증·병렬·순서·승인 파이프라인 | 고정 규칙(일자차단·4개 MCP 병렬·100~400 정렬) + 유연한 추론(위키 RAG 에러분석) |
+| **단독 사용 한계** | 일자 차단을 프롬프트에 맡기면 누락 위험, 4개 MCP 동시 브로드캐스트 보장 어려움 | 모든 단순 도구 루프까지 일일이 엣지를 짜야 함 | 두 방식의 장점만 결합 |
+
+### `get_graph(xray=True)`로 하이브리드 내부까지 한눈에 보기
+* `err_agent`처럼 내부에 ReAct 서브그래프(`err_model ↔ err_wiki_tools`)를 품은 노드를 장착한 뒤:
+  * `graph.get_graph().draw_mermaid_png()` → `err_agent`가 **박스 1개**로 요약되어 표시
+  * `graph.get_graph(xray=True).draw_mermaid_png()` → `err_agent` **내부의 `model ↔ tools` 루프까지 통째로 펼쳐져** 표시!
+* 실제 API 키를 붙일 때는 Mock `err_subgraph`를 **`create_agent(model=..., tools=[search_wiki_rag], system_prompt=...)`** 5줄로 교체해 그대로 장착하면 됩니다.
+
+---
+
+## 7. 다음 학습 · 구현 확장 체크리스트
 
 프로토타입 Mock 노트북을 실제 동작하는 에이전트로 발전시킬 때 각 노드를 아래 순서로 교체하면 됩니다.
 

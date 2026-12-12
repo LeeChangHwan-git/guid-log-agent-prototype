@@ -57,10 +57,10 @@ flowchart LR
    - 통일 로그 스키마(`UnifiedLog`) 및 `FLAT` · `XML` · `JSON` 결정론적 정규화 전략
    - 병렬 서브에이전트, 질문게시판 위키 RAG 선순환, HITL 승인 설계
 2. **[LangGraph `StateGraph` 핵심 개념 해설서](docs/langgraph-stategraph-guide.md)**
-   - **기초 용어 정리**(`InputState` · `StateGraph` · `State` · `Node` · `Edge` · `Conditional Edge` · `Reducer` · `Send` · `Checkpointer` · `HITL`)
-   - `InputState`(외부 채팅 입력)와 `LogAgentState`(내부 전체 상태) 분리 패턴 및 노드·엣지 상세 해설
+   - **기초 용어 정리**(`InputState` · `StateGraph` · `State` · `Node` · `Edge` · `Conditional Edge` · `Reducer` · `Fan-out/Fan-in` · `Checkpointer` · `HITL`)
+   - **`create_agent` vs 직접 조립 `StateGraph` 비교** 및 **하이브리드 패턴(`get_graph(xray=True)`)** 상세 해설
 3. **[Google Colab 실행 노트북](guid_log_agent_langgraph.ipynb)**
-   - API 키 없이 바로 `draw_mermaid_png()` 시각화 및 4단계 채팅 테스트(어제 GUID 차단 → 오늘 GUID 분석 → 후속 Q&A → 질문게시판 HITL 승인) 실행 가능
+   - API 키 없이 바로 `get_graph(xray=True).draw_mermaid_png()`(바깥 `StateGraph` + 안쪽 `err_agent` ReAct 루프 전개) 및 4단계 채팅 테스트 실행 가능
 
 ---
 

@@ -132,9 +132,9 @@
       "col": 3,
       "type": "security",
       "label": "에러분석 에이전트",
-      "sublabel": "최초에러·전파·위키",
-      "tag": "병렬 2",
-      "explanation": "E2E 왕복 시퀀스 기준 최초로 에러가 발생한 서버·단계(예: CORE_B 400:IN_RES)와 에러 전파 경로(CORE_B→CORE_A→EAI→CHANNEL), 위키 RAG 유사사례를 종합 분석합니다."
+      "sublabel": "ReAct · 위키 추론",
+      "tag": "create_agent",
+      "explanation": "하이브리드 ReAct 서브그래프(err_model ↔ err_wiki_tools)로 구성되며 실전 LLM 연결 시 create_agent() 5줄로 그대로 교체할 수 있습니다. E2E 왕복 시퀀스 기준 최초 에러 지점(CORE_B 400:IN_RES), 전파 경로, 위키 RAG 유사사례를 종합 분석합니다."
     },
     {
       "id": "wiki_rag",
@@ -332,10 +332,10 @@
     },
     {
       "dot": "emerald",
-      "title": "개별부 파싱 · 100~400 복합정렬 · HITL",
+      "title": "하이브리드 (StateGraph × create_agent)",
       "items": [
-        "FLAT(레이아웃 API)·XML·JSON 통일 JSON 변환 + 서버별 100→200→300→400 및 E2E 왕복 정렬",
-        "미해결 시 LLM이 추린 자료를 interrupt() 승인 후 게시판 등록 → 추후 위키 RAG 재축적"
+        "바깥 고정 규칙(일자차단·4개 MCP 병렬·100~400 정렬·HITL)은 StateGraph로 100% 결정론적 강제",
+        "안쪽 에러분석 서브에이전트는 create_agent 방식 ReAct 루프(model ↔ wiki_tools)로 장착 (xray=True 전개)"
       ]
     }
   ]

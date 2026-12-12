@@ -64,9 +64,9 @@
       "id": "err_subagent",
       "type": "security",
       "label": "에러분석 에이전트",
-      "sublabel": "에러 · 위키 추론",
-      "tag": "Subgraph 2",
-      "explanation": "700B 표준헤더 에러정보와 전후 전문 스냅샷, 질문게시판 위키 RAG 검색 결과를 결합해 장애 원인 및 대응 포인트를 도출합니다."
+      "sublabel": "ReAct · 위키 추론",
+      "tag": "create_agent",
+      "explanation": "StateGraph 내부에 장착되는 ReAct 서브그래프(model ↔ wiki_tools)입니다. 실전 LLM 연결 시 create_agent()로 교체 가능하며, 700B 에러정보·전파경로·질문게시판 위키 RAG를 결합해 장애 원인을 도출합니다."
     },
     {
       "id": "checkpointer",
@@ -261,9 +261,9 @@
     },
     {
       "dot": "violet",
-      "title": "병렬 서브에이전트 · 위키 RAG · HITL",
+      "title": "하이브리드 서브에이전트 · 위키 RAG · HITL",
       "items": [
-        "시각화 + 에러분석(위키 RAG) 동시 실행 후 통합 HTML 제공 및 Checkpointer로 대화 유지",
+        "바깥 파이프라인은 StateGraph로 고정하고 에러분석 노드는 create_agent(ReAct) 서브그래프로 장착",
         "미해결 이슈는 HITL 승인 후 질문게시판 등록 → 추후 위키 RAG 재축적 선순환"
       ]
     }
