@@ -10,19 +10,23 @@
 guid-log-agent-prototype/
 ├── README.md                              # 프로젝트 개요 및 빠른 시작
 ├── requirements.txt                       # 로컬 실행 의존성 (langgraph, mcp, fastapi, xmltodict 등)
-├── run_demo.py                            # 원클릭 E2E 실행 & 테스트 (4대 Mock MCP + FastAPI + HTML 생성)
+├── run_demo.py                            # 원클릭 CLI E2E 테스트 (5대 Mock MCP + FastAPI + HTML 생성)
+├── run_web.py                             # 모던 2-Pane Agent Web UI 통합 서버 실행기 (기본 :8000)
 ├── guid_log_agent_langgraph.ipynb         # Google Colab 실행용 LangGraph StateGraph 프로토타입
 ├── src/
-│   ├── schemas.py                         # UnifiedLog, InputState, LogAgentState, VizOutputState, ErrOutputState
+│   ├── schemas.py                         # UnifiedLog, InputState, LogAgentState, merge_or_reset_logs
 │   ├── mocks/
-│   │   ├── mock_db.py                     # 4개 서버(CHANNEL/EAI/CORE_A/CORE_B) 100~400 스냅샷 DB
+│   │   ├── mock_db.py                     # 5개 서버(CHANNEL/MCI/CORE_A/EAI/CORE_B) 100~400 스냅샷 DB
 │   │   ├── mcp_log_server.py              # 공식 MCP SDK 기반 서버별 Mock MCP 서버 (stdio)
 │   │   └── mock_platform_api.py           # FastAPI Mock 서버 (FLAT 레이아웃 API · 위키 RAG · 질문게시판)
-│   └── agent/
-│       ├── mcp_client.py                  # 공식 MCP ClientSession 비동기 호출기
-│       ├── parsers.py                     # FLAT(HTTP 레이아웃 API) · XML(xmltodict) · JSON 결정론적 파서
-│       ├── html_renderer.py               # 다크/라이트 + 클릭 JSON 인스펙터 독립형 HTML 생성기
-│       └── graph.py                       # LangGraph StateGraph 오케스트레이터 & 병렬 서브그래프
+│   ├── agent/
+│   │   ├── mcp_client.py                  # 공식 MCP ClientSession 비동기 호출기
+│   │   ├── parsers.py                     # FLAT(HTTP 레이아웃 API) · XML(xmltodict) · JSON 결정론적 파서
+│   │   ├── html_renderer.py               # 직사각형 서버박스 · 200↔100 Diff · JSON 인스펙터 HTML 생성기
+│   │   └── graph.py                       # LangGraph StateGraph 오케스트레이터 & 병렬 서브그래프
+│   └── web/
+│       ├── server.py                      # 통합 FastAPI 서버 (채팅/HITL API + Mock 플랫폼 API 내장)
+│       └── index.html                     # 모던 2-Pane AI 워크스페이스 UI (좌: 채팅/HITL · 우: 실시간 HTML 도식화)
 ├── docs/
 │   ├── requirements-and-architecture.md   # 사내 로그 현황 · 기능 요건 · 통일 스키마 · 시스템 아키텍처
 │   └── langgraph-stategraph-guide.md      # State · Reducer · Node · Edge · Fan-out · HITL 상세 해설
@@ -35,11 +39,24 @@ guid-log-agent-prototype/
 
 ---
 
-## 로컬에서 실제 한 바퀴 돌려보기 (4대 Mock MCP + FastAPI + HTML 생성)
+## 로컬에서 바로 실행하기
+
+### 1) 모던 2-Pane Agent Web UI (채팅 + 실시간 도식화 HTML + 인라인 HITL)
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python run_web.py
+```
+
+브라우저에서 **`http://127.0.0.1:8000`** 으로 접속하면 아래 기능을 바로 체험할 수 있습니다:
+* **원클릭 예시 GUID 4종** (오늘 장애 거래 / 오늘 정상 거래 / 어제 날짜 차단 / GUID 누락 테스트)
+* **좌측 AI 채팅 패널**: GUID 입력 → 데이터 기반 후속 Q&A (`200↔100 Diff` 비교, 서버별 상세, 지연 구간, 에러 전파/위키 조치) → 미해결 시 **인라인 HITL 수정·승인·취소 카드**
+* **우측 실시간 도식화 캔버스**: 직사각형 서버박스(`CHANNEL`·`MCI`·`CORE_A`·`EAI`·`CORE_B`), `100/200/300/400` 다중 호출, `DIFF!` 화살표 및 클릭 JSON/700B 헤더 인스펙터가 생성된 HTML 그대로 렌더링되며 새 탭 열기·HTML 다운로드·게시판/위키 현황 확인 지원
+
+### 2) 원클릭 CLI E2E 자동 검증 (5대 Mock MCP + FastAPI + HTML 파일 생성)
+
+```bash
 .venv/bin/python run_demo.py
 ```
 

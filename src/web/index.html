@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GUID Log Agent — 거래 로그 추적 &amp; AI 분석 워크스페이스</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #0d1322;
+    --panel2: #141c30;
+    --glass: rgba(17, 25, 44, 0.82);
+    --border: #1e2b45;
+    --border-hi: #2f4369;
+    --text: #e6edf7;
+    --muted: #8b9bb7;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --ok: #10b981;
+    --err: #ef4444;
+    --warn: #f59e0b;
+    --user-bubble: linear-gradient(135deg, #2563eb, #4f46e5);
+    --ai-bubble: #131c31;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  html[data-theme="light"] {
+    --bg: #eef2f7;
+    --panel: #ffffff;
+    --panel2: #f8fafc;
+    --glass: rgba(255, 255, 255, 0.88);
+    --border: #d5dfec;
+    --border-hi: #94a3b8;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #4f46e5;
+    --ai-bubble: #f1f5f9;
+    --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 상단 헤더 */
+  .navbar {
+    height: 56px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #fff;
+    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);
+  }
+  .brand-text h1 { margin: 0; font-size: 14.5px; font-weight: 800; letter-spacing: -0.02em; }
+  .brand-text span { font-size: 11px; color: var(--muted); display: block; }
+  .nav-center { display: flex; align-items: center; gap: 8px; }
+  .session-pill {
+    font-size: 11.5px; font-family: ui-monospace, Menlo, monospace;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .session-pill.ok { border-color: rgba(16,185,129,.45); color: #34d399; }
+  .session-pill.err { border-color: rgba(239,68,68,.5); color: #f87171; }
+  .nav-actions { display: flex; align-items: center; gap: 8px; }
+  .nav-btn {
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; transition: border-color .15s, transform .1s;
+  }
+  .nav-btn:hover { border-color: var(--accent); }
+  .badge-num {
+    background: var(--accent); color: #06101f; font-weight: 800; font-size: 10.5px;
+    padding: 1px 6px; border-radius: 999px;
+  }
+
+  /* 메인 2-Pane 레이아웃 */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 440px minmax(0, 1fr);
+  }
+  @media (max-width: 1040px) {
+    .workspace { grid-template-columns: 1fr; grid-template-rows: 52% 48%; }
+  }
+
+  /* 좌측 채팅 패널 */
+  .chat-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+
+  /* 예시 GUID 드로어 */
+  .examples-box {
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    background: var(--panel2);
+    flex-shrink: 0;
+  }
+  .examples-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.5px; font-weight: 700; color: var(--muted); cursor: pointer; user-select: none;
+  }
+  .examples-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px;
+  }
+  .examples-box.collapsed .examples-grid { display: none; }
+  .ex-card {
+    text-align: left; border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); border-radius: 9px; padding: 8px 9px; cursor: pointer;
+    transition: border-color .15s, transform .1s;
+  }
+  .ex-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .ex-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 3px; }
+  .ex-badge { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; color: #fff; }
+  .ex-badge.error { background: #dc2626; }
+  .ex-badge.normal { background: #059669; }
+  .ex-badge.guard { background: #d97706; }
+  .ex-title { font-size: 11.5px; font-weight: 700; line-height: 1.3; }
+  .ex-guid {
+    margin-top: 4px; font-size: 9.5px; font-family: ui-monospace, Menlo, monospace;
+    color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* 채팅 메시지 영역 */
+  .chat-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg-row { display: flex; flex-direction: column; max-width: 94%; }
+  .msg-row.user { align-self: flex-end; align-items: flex-end; }
+  .msg-row.ai { align-self: flex-start; align-items: flex-start; }
+  .msg-meta { font-size: 10.5px; color: var(--muted); margin-bottom: 4px; padding: 0 4px; }
+  .bubble {
+    padding: 10px 13px; border-radius: 14px; font-size: 13px; line-height: 1.55;
+    word-break: break-word;
+  }
+  .msg-row.user .bubble {
+    background: var(--user-bubble); color: #ffffff; border-bottom-right-radius: 4px;
+  }
+  .msg-row.ai .bubble {
+    background: var(--ai-bubble); color: var(--text);
+    border: 1px solid var(--border); border-bottom-left-radius: 4px;
+  }
+  .bubble code {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11.5px;
+    background: rgba(56, 189, 248, 0.14); padding: 1px 5px; border-radius: 5px;
+  }
+  .msg-row.user .bubble code { background: rgba(255,255,255,0.2); }
+
+  /* 인라인 HITL 승인 카드 */
+  .hitl-card {
+    width: 100%; margin-top: 8px; padding: 12px; border-radius: 12px;
+    background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.55);
+  }
+  .hitl-card h4 { margin: 0 0 8px 0; font-size: 12.5px; color: #fbbf24; display: flex; align-items: center; gap: 6px; }
+  .hitl-card label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .hitl-input {
+    width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border-hi);
+    background: var(--panel); color: var(--text); font-size: 12px; margin-bottom: 8px;
+  }
+  .hitl-steps {
+    font-size: 11px; font-family: ui-monospace, Menlo, monospace;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 9px; max-height: 110px; overflow: auto; margin-bottom: 10px; color: var(--muted);
+  }
+  .hitl-actions { display: flex; gap: 8px; }
+  .btn-approve {
+    flex: 1; border: none; border-radius: 8px; padding: 8px; font-size: 12px; font-weight: 700;
+    background: linear-gradient(135deg, #10b981, #059669); color: #fff; cursor: pointer;
+  }
+  .btn-cancel {
+    border: 1px solid var(--border-hi); background: var(--panel); color: var(--text);
+    border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+
+  /* 후속 질문 퀵칩 & 입력창 */
+  .quick-bar {
+    padding: 8px 14px 4px;
+    display: flex; flex-wrap: wrap; gap: 6px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .quick-bar.hidden { display: none; }
+  .qchip {
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: border-color .15s;
+  }
+  .qchip:hover { border-color: var(--accent); color: var(--accent); }
+  .qchip.hitl { border-color: rgba(245,158,11,.5); color: #fbbf24; }
+
+  .composer {
+    padding: 10px 14px 14px;
+    background: var(--panel);
+    display: flex; gap: 8px; align-items: flex-end;
+  }
+  .composer textarea {
+    flex: 1; resize: none; min-height: 42px; max-height: 110px;
+    padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-hi);
+    background: var(--panel2); color: var(--text); font-family: inherit; font-size: 13px;
+    outline: none; line-height: 1.4;
+  }
+  .composer textarea:focus { border-color: var(--accent); }
+  .send-btn {
+    height: 42px; padding: 0 16px; border: none; border-radius: 12px;
+    background: linear-gradient(135deg, #0ea5e9, #4f46e5); color: #fff;
+    font-size: 13px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+  }
+  .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* 우측 도식화 HTML 캔버스 */
+  .canvas-pane {
+    display: flex; flex-direction: column; min-height: 0; background: var(--bg);
+  }
+  .canvas-bar {
+    height: 44px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .canvas-status { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot-live.on { background: #10b981; box-shadow: 0 0 8px #10b981; }
+  .dot-live.err { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+  .canvas-tools { display: flex; gap: 8px; }
+  .canvas-body { flex: 1; min-height: 0; position: relative; }
+  iframe#report-frame {
+    width: 100%; height: 100%; border: none; display: none; background: var(--bg);
+  }
+
+  /* 초기 빈 상태(온보딩) */
+  .empty-state {
+    height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 32px; text-align: center; overflow-y: auto;
+  }
+  .empty-card {
+    max-width: 680px; width: 100%; padding: 28px; border-radius: 18px;
+    background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow);
+  }
+  .empty-card h2 { margin: 0 0 8px; font-size: 20px; font-weight: 800; }
+  .empty-card p { margin: 0 0 20px; font-size: 13.5px; color: var(--muted); }
+  .mini-flow {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+    margin-bottom: 20px;
+  }
+  .mini-box {
+    padding: 8px 12px; border-radius: 10px; font-size: 11.5px; font-weight: 800;
+    border: 1px solid var(--border-hi); background: var(--panel2);
+  }
+  .mini-box.mci { border-color: #06b6d4; color: #22d3ee; }
+  .mini-box.eai { border-color: #f59e0b; color: #fbbf24; }
+  .mini-arrow { color: var(--muted); font-weight: 800; }
+  .feature-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left;
+  }
+  @media (max-width: 720px) { .feature-grid { grid-template-columns: 1fr; } }
+  .feat {
+    padding: 11px 12px; border-radius: 11px; background: var(--panel2); border: 1px solid var(--border);
+  }
+  .feat b { display: block; font-size: 12px; margin-bottom: 4px; color: var(--accent); }
+  .feat span { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  /* 로딩 오버레이 */
+  .loading-bar {
+    display: none; position: absolute; inset: 0; background: rgba(7, 11, 20, 0.72);
+    backdrop-filter: blur(4px); z-index: 15;
+    flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  }
+  .loading-bar.show { display: flex; }
+  .spinner {
+    width: 36px; height: 36px; border: 3px solid var(--border-hi);
+    border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 모달 (질문게시판 / 위키 현황) */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+    z-index: 50; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 720px; max-height: 82vh; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--border-hi); border-radius: 16px;
+    padding: 20px; box-shadow: var(--shadow);
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .modal-head h3 { margin: 0; font-size: 16px; }
+  .modal-item {
+    padding: 11px 13px; border-radius: 10px; background: var(--panel2);
+    border: 1px solid var(--border); margin-bottom: 8px; font-size: 12.5px;
+  }
+</style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="brand">
+      <div class="logo">G</div>
+      <div class="brand-text">
+        <h1>GUID Log Agent Workspace</h1>
+        <span>LangGraph StateGraph × 5-MCP (MCI · EAI) × 200↔100 Diff</span>
+      </div>
+    </div>
+    <div class="nav-center">
+      <span id="nav-guid-pill" class="session-pill">조회 대기 중</span>
+    </div>
+    <div class="nav-actions">
+      <button type="button" class="nav-btn" onclick="openBoardModal()">
+        게시판 · 위키 <span id="badge-board" class="badge-num">0</span>
+      </button>
+      <button type="button" class="nav-btn" onclick="resetSession()">+ 새 세션</button>
+      <button type="button" class="nav-btn" onclick="toggleTheme()">테마 전환</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 좌측: 에이전트 채팅 패널 -->
+    <section class="chat-pane">
+      <div id="examples-box" class="examples-box">
+        <div class="examples-head" onclick="document.getElementById('examples-box').classList.toggle('collapsed')">
+          <span>⚡ 원클릭 예시 GUID (클릭 시 바로 조회)</span>
+          <span style="font-size:10.5px;">접기/펼치기 ▾</span>
+        </div>
+        <div id="examples-grid" class="examples-grid"></div>
+      </div>
+
+      <div id="chat-scroll" class="chat-scroll"></div>
+
+      <div id="quick-bar" class="quick-bar hidden">
+        <button type="button" class="qchip" onclick="sendQuick('200↔100 필드 차이가 난 구간 자세히 비교해줘')">200↔100 차이 설명</button>
+        <button type="button" class="qchip" onclick="sendQuick('CORE_A의 200/300 다중 호출 내역과 JSON 알려줘')">CORE_A 다중호출</button>
+        <button type="button" class="qchip" onclick="sendQuick('EAI 로그 상세 보여줘')">EAI 상세</button>
+        <button type="button" class="qchip" onclick="sendQuick('가장 느린 병목 구간 TOP 5 알려줘')">병목/소요시간</button>
+        <button type="button" class="qchip hitl" onclick="sendQuick('해결이 안 되네 질문게시판에 올려줘')">📌 질문게시판 등록 (HITL)</button>
+      </div>
+
+      <form class="composer" onsubmit="handleSubmit(event)">
+        <textarea id="chat-input" rows="1" placeholder="36자리 GUID와 요청을 입력하거나 후속 질문을 이어가세요... (Enter 전송)" onkeydown="handleKey(event)"></textarea>
+        <button id="send-btn" class="send-btn" type="submit">전송</button>
+      </form>
+    </section>
+
+    <!-- 우측: 실시간 도식화 HTML 캔버스 -->
+    <section class="canvas-pane">
+      <div class="canvas-bar">
+        <div class="canvas-status">
+          <span id="live-dot" class="dot-live"></span>
+          <span id="canvas-title">도식화 HTML 뷰어 — 좌측에서 예시 GUID를 클릭하거나 입력해 주세요</span>
+        </div>
+        <div class="canvas-tools">
+          <button type="button" id="btn-open-tab" class="nav-btn" disabled onclick="openReportNewTab()">새 탭 전체화면</button>
+          <button type="button" id="btn-download" class="nav-btn" disabled onclick="downloadReport()">HTML 다운로드</button>
+        </div>
+      </div>
+
+      <div class="canvas-body">
+        <div id="loading-bar" class="loading-bar">
+          <div class="spinner"></div>
+          <div style="font-size:13px;font-weight:700;">5대 MCP 병렬 조회 · FLAT/XML 파싱 · 200↔100 Diff 분석 중...</div>
+          <div style="font-size:11.5px;color:var(--muted);">CHANNEL · MCI · CORE_A · EAI · CORE_B</div>
+        </div>
+
+        <div id="empty-state" class="empty-state">
+          <div class="empty-card">
+            <h2>사내 GUID 거래 로그를 한눈에 추적하고 대화하세요</h2>
+            <p>좌측 상단의 <b>원클릭 예시 GUID</b>를 누르거나 36자리 GUID를 입력하면, 5대 MCP 서버에서 로그를 수집해 직사각형 흐름도와 <code>200↔100</code> Diff 인스펙터를 실시간으로 렌더링합니다.</p>
+            <div class="mini-flow">
+              <div class="mini-box">CHANNEL<br/><small>JSON</small></div>
+              <span class="mini-arrow">→</span>
+              <div class="mini-box mci">MCI<br/><small>채널↔내부</small></div>
+              <span class="mini-arrow">→</span>
+              <div class="mini-box">CORE_A<br/><small>100/400 · 다중200/300</small></div>
+              <span class="mini-arrow">→</span>
+              <div class="mini-box eai">EAI<br/><small>내부↔내부·대외</small></div>
+              <span class="mini-arrow">→</span>
+              <div class="mini-box">CORE_B<br/><small>계정계 원장</small></div>
+            </div>
+            <div class="feature-grid">
+              <div class="feat">
+                <b>1. 당일 일자 검증 가드</b>
+                <span><code>guid[6:14]</code>가 서버 오늘 날짜가 아니면 MCP 조회 전 즉시 차단</span>
+              </div>
+              <div class="feat">
+                <b>2. 직사각형 박스 &amp; 200↔100 Diff</b>
+                <span>각 서버 박스 내 <code>100~400</code> 클릭으로 JSON 확인 및 화살표 클릭 시 송수신 Diff 비교</span>
+              </div>
+              <div class="feat">
+                <b>3. 데이터 기반 Q&amp;A &amp; HITL</b>
+                <span>수집된 State를 기억해 후속 대화를 이어가고 미해결 시 승인 후 질문게시판 등록</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <iframe id="report-frame" title="GUID Interactive Report"></iframe>
+      </div>
+    </section>
+  </main>
+
+  <!-- 질문게시판 / 위키 현황 모달 -->
+  <div id="board-modal" class="modal-backdrop" onclick="if(event.target===this) closeBoardModal()">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>📋 사내 질문게시판 &amp; 위키 RAG 현황</h3>
+        <button type="button" class="nav-btn" onclick="closeBoardModal()">닫기 ✕</button>
+      </div>
+      <div id="board-modal-body"></div>
+    </div>
+  </div>
+
+<script>
+  let threadId = 'web-' + Math.random().toString(36).slice(2, 10);
+  let currentReportHtml = '';
+  let currentGuid = '';
+  let busy = false;
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function renderMarkdownLite(text) {
+    return escapeHtml(text)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\n/g, '<br/>');
+  }
+
+  function appendMessage(role, text, metaText = '') {
+    const scroll = document.getElementById('chat-scroll');
+    const row = document.createElement('div');
+    row.className = 'msg-row ' + role;
+    if (metaText) {
+      const m = document.createElement('div');
+      m.className = 'msg-meta';
+      m.textContent = metaText;
+      row.appendChild(m);
+    }
+    const b = document.createElement('div');
+    b.className = 'bubble';
+    b.innerHTML = renderMarkdownLite(text);
+    row.appendChild(b);
+    scroll.appendChild(row);
+    scroll.scrollTop = scroll.scrollHeight;
+    return row;
+  }
+
+  function appendHitlCard(payload) {
+    const scroll = document.getElementById('chat-scroll');
+    const draft = payload.draft || {};
+    const row = document.createElement('div');
+    row.className = 'msg-row ai';
+    row.style.maxWidth = '100%';
+    const card = document.createElement('div');
+    card.className = 'hitl-card';
+    card.innerHTML = `
+      <h4>🛑 HITL 승인 대기 — 질문게시판 등록 초안 확인</h4>
+      <label>게시글 제목 (수정 가능)</label>
+      <input type="text" class="hitl-input" id="hitl-title-input" value="${escapeHtml(draft.title || '')}" />
+      <label>추출된 포함 구간 (${(draft.selected_steps || []).length}건 스냅샷)</label>
+      <div class="hitl-steps">${(draft.selected_steps || []).map(escapeHtml).join('<br/>')}</div>
+      <div class="hitl-actions">
+        <button type="button" class="btn-approve" id="btn-hitl-ok">✓ 승인 및 질문게시판 등록</button>
+        <button type="button" class="btn-cancel" id="btn-hitl-no">취소</button>
+      </div>
+    `;
+    row.appendChild(card);
+    scroll.appendChild(row);
+    scroll.scrollTop = scroll.scrollHeight;
+
+    card.querySelector('#btn-hitl-ok').onclick = async () => {
+      const updated = { ...draft, title: card.querySelector('#hitl-title-input').value.trim() || draft.title };
+      card.querySelectorAll('button, input').forEach(el => el.disabled = true);
+      await resumeHitl(true, updated);
+    };
+    card.querySelector('#btn-hitl-no').onclick = async () => {
+      card.querySelectorAll('button, input').forEach(el => el.disabled = true);
+      await resumeHitl(false, null);
+    };
+  }
+
+  async function resumeHitl(approved, draft) {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/hitl/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread_id: threadId, approved, draft }),
+      });
+      const data = await res.json();
+      appendMessage('ai', data.reply, 'GUID Log Agent · HITL 재개 완료');
+      updateCounters(data.board_count, data.wiki_count);
+    } catch (e) {
+      appendMessage('ai', 'HITL 처리 중 오류가 발생했습니다: ' + e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateCounters(boardCnt, wikiCnt) {
+    document.getElementById('badge-board').textContent = `${boardCnt} / W:${wikiCnt}`;
+  }
+
+  function setBusy(v) {
+    busy = v;
+    document.getElementById('send-btn').disabled = v;
+    document.getElementById('loading-bar').classList.toggle('show', v);
+  }
+
+  function showReport(html, guid, hasError, errorCode, logCount, hopCount) {
+    currentReportHtml = html;
+    currentGuid = guid;
+    document.getElementById('empty-state').style.display = 'none';
+    const frame = document.getElementById('report-frame');
+    frame.style.display = 'block';
+    frame.srcdoc = html;
+
+    const pill = document.getElementById('nav-guid-pill');
+    pill.textContent = hasError ? `🔴 ${guid} (${errorCode})` : `🟢 ${guid} (정상)`;
+    pill.className = 'session-pill ' + (hasError ? 'err' : 'ok');
+
+    const dot = document.getElementById('live-dot');
+    dot.className = 'dot-live ' + (hasError ? 'err' : 'on');
+    document.getElementById('canvas-title').textContent =
+      `${guid} · ${logCount}건 스냅샷 (${hopCount}홉) — 노드/화살표 클릭으로 JSON · 200↔100 Diff 확인`;
+    document.getElementById('btn-open-tab').disabled = false;
+    document.getElementById('btn-download').disabled = false;
+    document.getElementById('quick-bar').classList.remove('hidden');
+  }
+
+  async function sendMessage(text) {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    appendMessage('user', trimmed, '나');
+    document.getElementById('chat-input').value = '';
+    setBusy(true);
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread_id: threadId, message: trimmed }),
+      });
+      const data = await res.json();
+      appendMessage('ai', data.reply, `GUID Log Agent · ${data.elapsed_ms}ms`);
+      updateCounters(data.board_count, data.wiki_count);
+
+      if (data.has_report && data.report_html) {
+        showReport(data.report_html, data.guid, data.has_error, data.error_code, data.log_count, data.hop_count);
+      }
+      if (data.interrupted && data.interrupt_payload) {
+        appendHitlCard(data.interrupt_payload);
+      }
+    } catch (e) {
+      appendMessage('ai', '요청 처리 중 오류가 발생했습니다: ' + e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    sendMessage(document.getElementById('chat-input').value);
+  }
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(document.getElementById('chat-input').value);
+    }
+  }
+  function sendQuick(msg) { sendMessage(msg); }
+
+  function resetSession() {
+    threadId = 'web-' + Math.random().toString(36).slice(2, 10);
+    currentReportHtml = '';
+    currentGuid = '';
+    document.getElementById('chat-scroll').innerHTML = '';
+    document.getElementById('report-frame').style.display = 'none';
+    document.getElementById('report-frame').srcdoc = '';
+    document.getElementById('empty-state').style.display = 'flex';
+    document.getElementById('quick-bar').classList.add('hidden');
+    document.getElementById('btn-open-tab').disabled = true;
+    document.getElementById('btn-download').disabled = true;
+    document.getElementById('nav-guid-pill').textContent = '새 세션 준비됨';
+    document.getElementById('nav-guid-pill').className = 'session-pill';
+    document.getElementById('live-dot').className = 'dot-live';
+    appendMessage('ai', '새 세션이 시작되었습니다. 상단 **예시 GUID**를 클릭하거나 36자리 GUID와 함께 분석을 요청해 주세요!', 'GUID Log Agent');
+  }
+
+  function toggleTheme() {
+    const html = document.documentElement;
+    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    const frame = document.getElementById('report-frame');
+    if (frame && frame.contentDocument && frame.contentDocument.documentElement) {
+      frame.contentDocument.documentElement.setAttribute('data-theme', next);
+    }
+  }
+
+  function openReportNewTab() {
+    if (!currentReportHtml) return;
+    const blob = new Blob([currentReportHtml], { type: 'text/html;charset=utf-8' });
+    window.open(URL.createObjectURL(blob), '_blank');
+  }
+
+  function downloadReport() {
+    if (!currentReportHtml) return;
+    const blob = new Blob([currentReportHtml], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `guid_report_${currentGuid || 'result'}.html`;
+    a.click();
+  }
+
+  async function openBoardModal() {
+    const res = await fetch('/api/platform-status');
+    const data = await res.json();
+    const postsHtml = data.board_posts.length
+      ? data.board_posts.map(p => `<div class="modal-item"><b>[${escapeHtml(p.post_id)}] ${escapeHtml(p.title)}</b><br/><small style="color:var(--muted)">URL: ${escapeHtml(p.url)} · 등록: ${escapeHtml(p.created_at)}</small></div>`).join('')
+      : '<div class="modal-item" style="color:var(--muted)">아직 등록된 질문게시판 글이 없습니다. 채팅에서 "질문게시판에 올려줘"로 HITL 등록을 체험해 보세요!</div>';
+    const wikiHtml = data.wiki_docs.map(w => `<div class="modal-item"><b>[${escapeHtml(w.id)}] ${escapeHtml(w.title)}</b><br/><span style="color:var(--muted)">${escapeHtml(w.summary)}</span></div>`).join('');
+    document.getElementById('board-modal-body').innerHTML =
+      `<h4 style="margin:0 0 8px">등록된 질문게시판 글 (${data.board_count}건)</h4>${postsHtml}` +
+      `<h4 style="margin:16px 0 8px">사내 위키 RAG 문서 (${data.wiki_count}건)</h4>${wikiHtml}`;
+    document.getElementById('board-modal').classList.add('open');
+  }
+  function closeBoardModal() {
+    document.getElementById('board-modal').classList.remove('open');
+  }
+
+  async function init() {
+    const [exRes, stRes] = await Promise.all([fetch('/api/examples'), fetch('/api/platform-status')]);
+    const exData = await exRes.json();
+    const stData = await stRes.json();
+    updateCounters(stData.board_count, stData.wiki_count);
+
+    const grid = document.getElementById('examples-grid');
+    grid.innerHTML = exData.examples.map(ex => `
+      <button type="button" class="ex-card" data-prompt="${escapeHtml(ex.prompt)}" title="${escapeHtml(ex.desc)}">
+        <div class="ex-top"><span class="ex-badge ${ex.kind}">${escapeHtml(ex.badge)}</span></div>
+        <div class="ex-title">${escapeHtml(ex.title)}</div>
+        <div class="ex-guid">${escapeHtml(ex.guid || '(GUID 없음)')}</div>
+      </button>
+    `).join('');
+    grid.querySelectorAll('.ex-card').forEach(btn => {
+      btn.onclick = () => sendMessage(btn.dataset.prompt);
+    });
+
+    appendMessage(
+      'ai',
+      `안녕하세요! **GUID 거래 로그 대응 에이전트**입니다 (서버 기준일: \`${exData.server_today}\`).\n상단 **예시 GUID** 카드를 클릭하거나 36자리 GUID를 입력하면, 5대 MCP(\`CHANNEL · MCI · CORE_A · EAI · CORE_B\`)에서 로그를 조회해 우측에 **직사각형 흐름도 & 200↔100 Diff 리포트**를 띄워드리고 대화를 이어갈 수 있습니다.`,
+      'GUID Log Agent'
+    );
+  }
+
+  init();
+</script>
+</body>
+</html>

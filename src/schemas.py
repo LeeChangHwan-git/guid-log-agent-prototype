@@ -1,5 +1,4 @@
 from typing import Annotated, Literal, TypedDict
-import operator
 
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
@@ -16,14 +15,14 @@ class UnifiedLog(TypedDict):
     guid: str
     tx_key: str
     seq_no: int                                # 경로번호 (구간 순번)
-    call_seq: int                              # 동일 서버 내 200~300 다중 호출 순번 (1, 2, ... / 100·400은 0 또는 해당 구간)
+    call_seq: int                              # 동일 서버 내 200~300 다중 호출 순번
     hop_id: str                                # 송신(200)↔수신(100) 또는 송신(400)↔수신(300) 짝 매칭 키
     step_code: Literal[100, 200, 300, 400]     # 100/400: 본요청·응답(1세트), 200/300: 하위 송수신(다중)
     step_label: str
-    source_system: str                         # 이 로그를 기록한 서버/인터페이스 (CHANNEL, MCI, CORE_A, EAI, CORE_B)
+    source_system: str                         # CHANNEL, MCI, CORE_A, EAI, CORE_B
     system_role: Literal["CHANNEL", "MCI", "EAI", "INTERNAL", "EXTERNAL"]
-    from_system: str                           # 실제 전문 출발지
-    to_system: str                             # 실제 전문 목적지
+    from_system: str
+    to_system: str
     direction: Literal["INBOUND", "OUTBOUND"]
     msg_type: Literal["REQ", "RES"]
     tx_code: str
@@ -34,6 +33,16 @@ class UnifiedLog(TypedDict):
     body_format: Literal["FLAT", "XML", "JSON"]
     raw_body: str
     parsed_body: dict
+
+
+def merge_or_reset_logs(existing: list[UnifiedLog] | None, update: list[UnifiedLog] | None) -> list[UnifiedLog]:
+    """병렬 MCP 결과는 이어 붙이고(operator.add), 새 GUID 조회 시 리셋 마커가 오면 깔끔히 비우는 Reducer."""
+    base = list(existing or [])
+    if not update:
+        return base
+    if len(update) == 1 and isinstance(update[0], dict) and update[0].get("__reset__"):
+        return []
+    return base + list(update)
 
 
 class InputState(TypedDict):
@@ -59,11 +68,12 @@ class LogAgentState(InputState):
     tx_key: str
     guid_date: str
     is_today_guid: bool
+    is_new_query: bool
     validation_error: str | None
-    raw_logs: Annotated[list[UnifiedLog], operator.add]
+    raw_logs: Annotated[list[UnifiedLog], merge_or_reset_logs]
     logs_by_system: dict[str, list[UnifiedLog]]
     normalized_logs: list[UnifiedLog]
-    hop_pairs: list[dict]                      # 200↔100 및 400↔300 송수신 짝 매칭 + 필드 Diff 결과
+    hop_pairs: list[dict]
     flow_diagram_svg: str
     flow_html: str
     wiki_rag_hits: list[dict]

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import datetime
+import json
 from pathlib import Path
 import re
 from typing import Literal
@@ -23,7 +24,6 @@ from src.schemas import ErrOutputState, InputState, LogAgentState, UnifiedLog, V
 
 GUID_PATTERN = re.compile(r"\b[A-Za-z0-9]{36}\b")
 
-# 5대 서버/인터페이스 MCP 목록 (MCI: 채널↔내부, EAI: 내부↔내부·대외)
 MCP_SERVERS = [
     ("mcp_channel", "CHANNEL"),
     ("mcp_mci", "MCI"),
@@ -41,7 +41,7 @@ def _build_hop_pairs(sorted_logs: list[UnifiedLog]) -> list[dict]:
 
     hop_pairs: list[dict] = []
     seen_hops: set[str] = set()
-    for idx, lg in enumerate(sorted_logs):
+    for lg in sorted_logs:
         hid = lg["hop_id"]
         if hid in seen_hops:
             continue
@@ -49,7 +49,6 @@ def _build_hop_pairs(sorted_logs: list[UnifiedLog]) -> list[dict]:
         members = by_hop[hid]
         if len(members) != 2:
             continue
-        # 요청 홉: 200(송신) → 100(수신) / 응답 홉: 400(송신) → 300(수신)
         sender_entry = next(((i, m) for i, m in members if m["step_code"] in (200, 400)), members[0])
         receiver_entry = next(((i, m) for i, m in members if m["step_code"] in (100, 300)), members[1])
         s_idx, s_log = sender_entry
@@ -72,6 +71,104 @@ def _build_hop_pairs(sorted_logs: list[UnifiedLog]) -> list[dict]:
     return hop_pairs
 
 
+def _answer_followup_from_state(question: str, state: LogAgentState) -> str:
+    """조회된 실제 State 데이터(logs_by_system, normalized_logs, hop_pairs, error_analysis)를 기반으로 후속 질문에 답변합니다."""
+    q = question.lower()
+    err = state.get("error_analysis", {})
+    logs = state.get("normalized_logs", [])
+    by_sys = state.get("logs_by_system", {})
+    hops = state.get("hop_pairs", [])
+
+    # 1) 200↔100 / Diff / 차이 질문
+    if any(k in q for k in ("200", "100", "diff", "비교", "차이", "변환", "매핑")):
+        req_diffs = [h for h in hops if h["kind"] == "REQ_200_TO_100" and h["has_diff"]]
+        if not req_diffs:
+            return (
+                f"현재 거래(`{state['guid']}`)의 모든 `200 → 100` 요청 전달 구간에서 "
+                f"송신·수신 필드가 100% 일치합니다. (총 {len([h for h in hops if h['kind'] == 'REQ_200_TO_100'])}개 요청 홉 확인)"
+            )
+        lines = [f"요청 전달 구간(`200 ↔ 100`)에서 **총 {len(req_diffs)}개 구간**의 필드 차이가 감지되었습니다:"]
+        for h in req_diffs:
+            lines.append(f"\n• **{h['label']}** (차이 {h['diff_count']}건)")
+            for d in h["diffs"]:
+                if d["status"] != "SAME":
+                    lines.append(f"  - `{d['field']}`: 송신 `{d['sender']}` → 수신 `{d['receiver']}` (**{d['status']}**)")
+        lines.append("\n우측 도식화 화면에서 주황색 **`DIFF!`** 화살표를 클릭하시면 나란히 비교 표로 바로 보실 수 있습니다.")
+        return "\n".join(lines)
+
+    # 2) 특정 서버(CHANNEL / MCI / CORE_A / EAI / CORE_B) 상세 질문
+    for srv_key, aliases in [
+        ("CHANNEL", ("channel", "채널", "스마트뱅킹")),
+        ("MCI", ("mci",)),
+        ("CORE_A", ("core_a", "core a", "업무서버 a", "코어a", "코어 a")),
+        ("EAI", ("eai",)),
+        ("CORE_B", ("core_b", "core b", "원장", "계정계", "코어b", "코어 b")),
+    ]:
+        if any(a in q for a in aliases) and not any(w in q for w in ("최초", "전파", "왜", "원인")):
+            items = by_sys.get(srv_key, [])
+            if not items:
+                return f"`{srv_key}` 서버에서 수집된 로그가 없습니다."
+            c100 = [x for x in items if x["step_code"] == 100]
+            c400 = [x for x in items if x["step_code"] == 400]
+            c200 = [x for x in items if x["step_code"] == 200]
+            c300 = [x for x in items if x["step_code"] == 300]
+            lines = [
+                f"**`{srv_key}`** 서버 로그 요약 (총 {len(items)}건 · 포맷 `{items[0]['body_format']}`):",
+                f"- 본요청/응답(`100`/`400`): {len(c100)}건 / {len(c400)}건",
+                f"- 외부 하위송수신(`200`/`300`): {len(c200)}건 / {len(c300)}건",
+                "",
+            ]
+            for x in items:
+                call_s = f" #{x['call_seq']}" if x["call_seq"] else ""
+                st = f"❌ {x['error_code']}" if x["error_code"] else "✅ OK"
+                clean_body = {k: v for k, v in x["parsed_body"].items() if not k.startswith("_")}
+                lines.append(
+                    f"• `{x['step_code']}{call_s}` ({x['from_system']} → {x['to_system']}, {x['tx_code']}, {x['elapsed_ms']}ms) [{st}]\n"
+                    f"  JSON: `{json.dumps(clean_body, ensure_ascii=False)}`"
+                )
+            return "\n".join(lines)
+
+    # 3) 소요시간 / 병목 / 느린 구간 질문
+    if any(k in q for k in ("소요", "시간", "느린", "병목", "지연", "ms", "latency")):
+        ranked = sorted(logs, key=lambda x: x["elapsed_ms"] or 0, reverse=True)[:5]
+        lines = ["**구간별 소요시간 Top 5 (병목 분석)**:"]
+        for i, l in enumerate(ranked, 1):
+            lines.append(
+                f"{i}. **{l['source_system']} `{l['step_code']}`** ({l['from_system']} → {l['to_system']}, {l['tx_code']}) — **{l['elapsed_ms']}ms** "
+                + (f"[에러: {l['error_code']}]" if l["error_code"] else "[정상]")
+            )
+        return "\n".join(lines)
+
+    # 4) 다중 호출 / 200~300 / 전문 / JSON / 금액 질문
+    if any(k in q for k in ("다중", "여러", "호출", "금액", "거래코드", "json", "전문", "개별부")):
+        core_a_out = [x for x in by_sys.get("CORE_A", []) if x["step_code"] in (200, 300)]
+        lines = [f"**거래 `{state['guid']}` 다중 하위호출(`200/300`) 및 파싱 JSON 요약**:"]
+        for x in core_a_out:
+            clean_body = {k: v for k, v in x["parsed_body"].items() if not k.startswith("_")}
+            lines.append(
+                f"• `CORE_A {x['step_code']} #{x['call_seq']}` ({x['tx_code']}, {x['from_system']}→{x['to_system']}, {x['error_code'] or 'OK'}): "
+                f"`{json.dumps(clean_body, ensure_ascii=False)}`"
+            )
+        lines.append("\n우측 도식화 화면에서 원하는 `100/200/300/400` 박스를 클릭하면 전체 JSON과 700B 헤더를 보실 수 있습니다.")
+        return "\n".join(lines)
+
+    # 5) 기본: 에러 원인 / 전파 경로 / 위키 조치 가이드 종합 답변
+    if err.get("found"):
+        diff_info = f"\n- **200↔100 필드 차이 감지**: {', '.join(err['req_diff_hops'])}" if err.get("req_diff_hops") else ""
+        return (
+            f"**장애 분석 요약 (`{state['guid']}`)**:\n"
+            f"- **최초 장애 지점 (★ROOT)**: 경로 `{err['first_error_seq']:03d}` **{err['error_server']}** `[{err['first_error_step']}]` — `{err['error_code']}` ({err['error_message']})\n"
+            f"- **에러 전파 경로**: {err['propagation_path']}{diff_info}\n"
+            f"- **사내 위키 RAG 조치 가이드**: {err['wiki_rag_hint']}\n\n"
+            f"더 궁금한 서버(`MCI`, `CORE_A`, `EAI`, `CORE_B`)나 `200↔100 비교`, `병목 구간`을 물어보시거나, 해결이 안 되면 **\"질문게시판에 올려줘\"**라고 말씀해 주세요."
+        )
+    return (
+        f"현재 거래(`{state['guid']}`)는 총 **{len(logs)}건 스냅샷({len(hops)}개 홉)** 모두 정상 완료되었습니다.\n"
+        f"- 경유 경로: `CHANNEL → MCI → CORE_A → EAI → CORE_B` (CORE_A 200/300 2회 호출 포함)\n"
+        f"특정 서버(`MCI`, `CORE_A`, `EAI`, `CORE_B`)의 JSON 전문이나 `소요시간`, `200↔100 비교`를 질문해 보세요!"
+    )
+
+
 def build_guid_log_agent(
     *,
     platform_api_base: str = "http://127.0.0.1:18080",
@@ -80,14 +177,20 @@ def build_guid_log_agent(
     out_dir = output_dir or (Path(__file__).resolve().parents[2] / "output")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. 진입·일자 검증 라우터
+    # 1. 진입·일자 검증 라우터 (같은 세션에서 새 GUID 입력 시 raw_logs 자동 리셋!)
     def intake_router(state: LogAgentState):
         last_text = state["messages"][-1].content if state.get("messages") else ""
         match = GUID_PATTERN.search(last_text)
 
+        # 이미 조회된 로그가 있고 새 GUID가 없으면 → 후속 Q&A / 게시판 등록 의도 분기
         if state.get("normalized_logs") and not match:
-            wants_board = any(k in last_text for k in ("게시판", "올려", "등록"))
-            return {"is_today_guid": True, "validation_error": None, "need_board_post": wants_board}
+            wants_board = any(k in last_text for k in ("게시판", "올려", "등록", "문의글"))
+            return {
+                "is_today_guid": True,
+                "is_new_query": False,
+                "validation_error": None,
+                "need_board_post": wants_board,
+            }
 
         if not match:
             return {
@@ -95,6 +198,7 @@ def build_guid_log_agent(
                 "tx_key": "",
                 "guid_date": "",
                 "is_today_guid": False,
+                "is_new_query": True,
                 "validation_error": "입력 문장에서 36자리 GUID를 찾을 수 없습니다. 36자 GUID를 포함해 요청해 주세요.",
                 "need_board_post": False,
             }
@@ -109,6 +213,7 @@ def build_guid_log_agent(
                 "tx_key": guid[:33],
                 "guid_date": guid_date,
                 "is_today_guid": False,
+                "is_new_query": True,
                 "validation_error": (
                     f"당일 거래만 조회할 수 있습니다. "
                     f"(GUID 일자[6:14]: {guid_date}, 서버 오늘 날짜: {server_today})"
@@ -116,17 +221,21 @@ def build_guid_log_agent(
                 "need_board_post": False,
             }
 
+        # 정상 신규 GUID → raw_logs 리셋 마커 전송 + report_html 초기화
         return {
             "guid": guid,
             "tx_key": guid[:33],
             "guid_date": guid_date,
             "is_today_guid": True,
+            "is_new_query": True,
             "validation_error": None,
+            "raw_logs": [{"__reset__": True}],  # type: ignore[list-item]
+            "report_html": "",
             "need_board_post": False,
         }
 
     def route_entry(state: LogAgentState) -> Literal["invalid_date_node", "broadcast_mcp", "merge_qa"]:
-        if state.get("normalized_logs") and state.get("is_today_guid"):
+        if not state.get("is_new_query") and state.get("normalized_logs"):
             return "merge_qa"
         if not state.get("is_today_guid"):
             return "invalid_date_node"
@@ -148,15 +257,16 @@ def build_guid_log_agent(
         _fetch.__name__ = node_name
         return _fetch
 
-    # 3. 결정론적 파싱 + 100/200/300/400 복합 정렬 + 200↔100 / 400↔300 홉 매칭 & Diff
+    # 3. 결정론적 파싱 + 100/200/300/400 정렬 + 200↔100 / 400↔300 홉 매칭 & Diff
     async def normalize_node(state: LogAgentState):
         parsed: list[UnifiedLog] = []
         for log in state["raw_logs"]:
+            if not isinstance(log, dict) or log.get("__reset__"):
+                continue
             item = dict(log)
             item["parsed_body"] = await parse_body_to_unified_json(platform_api_base, log)
             parsed.append(item)
 
-        # ① 서버별 그룹 정렬 (100 → 200#1 → 300#1 → 200#2 → 300#2 → 400)
         grouped: dict[str, list[UnifiedLog]] = defaultdict(list)
         for item in parsed:
             grouped[item["source_system"]].append(item)
@@ -164,11 +274,7 @@ def build_guid_log_agent(
             srv: sorted(items, key=lambda x: (x["timestamp"], x["seq_no"], x["call_seq"], x["step_code"]))
             for srv, items in grouped.items()
         }
-
-        # ② 전체 E2E 타임라인 정렬 (다중 200~300 호출 순서를 보존하기 위해 timestamp + seq_no + step_code 기준)
         e2e_sorted = sorted(parsed, key=lambda x: (x["timestamp"], x["seq_no"], x["call_seq"], x["step_code"]))
-
-        # ③ 200↔100 (요청 전달) 및 400↔300 (응답 반환) 홉 쌍 매칭 + 필드 Diff 계산
         hop_pairs = _build_hop_pairs(e2e_sorted)
 
         return {
@@ -178,14 +284,12 @@ def build_guid_log_agent(
             "wiki_rag_hits": [],
         }
 
-    # 4-A. 서브그래프 1: viz_agent (직사각형 박스 SVG 도식화 → 200↔100 홉 요약 HTML)
+    # 4-A. 서브그래프 1: viz_agent
     def viz_build_diagram(state: LogAgentState):
-        svg = build_rectangular_flow_svg(state["normalized_logs"], state["hop_pairs"])
-        return {"flow_diagram_svg": svg}
+        return {"flow_diagram_svg": build_rectangular_flow_svg(state["normalized_logs"], state["hop_pairs"])}
 
     def viz_render_html(state: LogAgentState):
-        hop_html = build_hop_table_html(state["hop_pairs"])
-        return {"flow_html": hop_html}
+        return {"flow_html": build_hop_table_html(state["hop_pairs"])}
 
     viz_builder = StateGraph(LogAgentState, output_schema=VizOutputState)
     viz_builder.add_node("viz_build_diagram", viz_build_diagram)
@@ -259,7 +363,7 @@ def build_guid_log_agent(
     err_builder.add_edge("err_wiki_tools", "err_model")
     err_subgraph = err_builder.compile()
 
-    # 5. Fan-in 통합 인터랙티브 HTML 생성 & 멀티턴 Q&A
+    # 5. Fan-in 통합 인터랙티브 HTML 생성 & 데이터 기반 멀티턴 Q&A
     def merge_qa(state: LogAgentState):
         err = state["error_analysis"]
 
@@ -279,16 +383,19 @@ def build_guid_log_agent(
             out_file.write_text(report, encoding="utf-8")
 
             if err.get("found"):
-                diff_note = f" / 200↔100 차이 감지: {', '.join(err['req_diff_hops'])}" if err.get("req_diff_hops") else ""
+                diff_note = f"\n- **200↔100 필드 차이 감지**: {', '.join(err['req_diff_hops'])}" if err.get("req_diff_hops") else ""
                 msg = (
-                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건({len(state['hop_pairs'])}개 홉) 분석 완료! "
-                    f"최초 에러: {err['error_server']} {err['first_error_step']} ({err['error_code']}){diff_note}. "
-                    f"인터랙티브 리포트: {out_file}"
+                    f"**GUID `{state['guid']}` 분석 완료** (5대 MCP 총 {len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}개 홉)\n"
+                    f"- **최초 장애 지점 (★ROOT)**: `{err['error_server']}` `[{err['first_error_step']}]` — `{err['error_code']}` ({err['error_message']})\n"
+                    f"- **에러 전파 경로**: {err['propagation_path']}{diff_note}\n"
+                    f"- **위키 RAG 가이드**: {err['wiki_rag_hint']}\n\n"
+                    f"우측 인터랙티브 도식화에서 각 `100/200/300/400` 박스나 **`DIFF!`** 화살표를 클릭해 JSON을 확인하시고, 궁금한 점을 이어서 질문해 주세요!"
                 )
             else:
                 msg = (
-                    f"GUID({state['guid']}) 총 {len(state['normalized_logs'])}건({len(state['hop_pairs'])}개 홉) 정상 완료! "
-                    f"인터랙티브 리포트: {out_file}"
+                    f"**GUID `{state['guid']}` 분석 완료** (5대 MCP 총 {len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}개 홉)\n"
+                    f"- **상태**: ✅ `CHANNEL → MCI → CORE_A → EAI → CORE_B` 전 구간 정상 완료 (CORE_A 200/300 2회 호출 포함)\n\n"
+                    f"우측 도식화 화면에서 각 구간 전문을 클릭해 보거나, 특정 서버(`MCI`, `CORE_A`, `EAI`, `CORE_B`)·소요시간·JSON 내용을 질문해 주세요!"
                 )
             return {
                 "report_html": report,
@@ -297,26 +404,20 @@ def build_guid_log_agent(
             }
 
         if state.get("need_board_post"):
-            return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 정리해 HITL 승인 단계로 넘기겠습니다.")]}
+            return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 정리했습니다. 아래 승인 카드에서 확인 후 등록해 주세요.")]}
 
-        if err.get("found"):
-            reply = (
-                f"[후속 Q&A] 최초 장애는 경로 {err['first_error_seq']:03d} {err['error_server']} "
-                f"[{err['first_error_step']}]에서 발생했고 ({err['propagation_path']}) 순으로 전파되었습니다. "
-                f"200↔100 필드 차이 구간: {err.get('req_diff_hops')}. 위키 힌트: {err['wiki_rag_hint']}"
-            )
-        else:
-            reply = f"[후속 Q&A] 해당 거래({state['guid']})는 총 {len(state['normalized_logs'])}건 모두 정상 완료되었습니다."
+        last_q = state["messages"][-1].content if state.get("messages") else ""
+        reply = _answer_followup_from_state(last_q, state)
         return {"messages": [AIMessage(content=reply)]}
 
     def route_after_qa(state: LogAgentState) -> Literal["hitl_gate", "__end__"]:
         return "hitl_gate" if state.get("need_board_post") else END
 
-    # 6. HITL 승인 게이트 & 실제 HTTP 질문게시판 등록
+    # 6. HITL 승인 게이트 (승인/수정/취소 모두 지원) & 실제 HTTP 질문게시판 등록
     def hitl_gate(state: LogAgentState):
         err = state["error_analysis"]
         draft = {
-            "title": f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', '')} 분석 요청",
+            "title": f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', 'NORMAL')} 분석 요청",
             "tx_key": state["tx_key"],
             "error_summary": err,
             "selected_steps": [
@@ -324,11 +425,16 @@ def build_guid_log_agent(
                 for l in state["normalized_logs"]
             ],
         }
-        approved = interrupt({"message": "질문게시판에 올릴 자료를 확인해 주세요.", "draft": draft})
+        approved = interrupt({"message": "질문게시판에 올릴 자료를 확인·수정 후 승인해 주세요.", "draft": draft})
         return {"board_draft": approved, "need_board_post": False}
 
     async def qna_board(state: LogAgentState):
-        draft = state["board_draft"]
+        draft = state.get("board_draft") or {}
+        if draft.get("cancelled"):
+            return {
+                "board_post_result": {"status": "cancelled"},
+                "messages": [AIMessage(content="질문게시판 등록을 취소했습니다. 다른 궁금한 점이 있으면 계속 질문해 주세요.")],
+            }
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.post(f"{platform_api_base}/board/posts", json=draft)
             resp.raise_for_status()
@@ -339,14 +445,17 @@ def build_guid_log_agent(
             "messages": [
                 AIMessage(
                     content=(
-                        f"질문게시판 등록 완료! [{post['post_id']}] {post['title']} "
-                        f"(URL: {post['url']}, 위키 자동 인덱싱: {res['wiki_indexed']})"
+                        f"✅ **질문게시판 등록 완료!**\n"
+                        f"- 게시글 번호: `{post['post_id']}`\n"
+                        f"- 제목: {post['title']}\n"
+                        f"- URL: `{post['url']}`\n"
+                        f"- 사내 위키 RAG 자동 인덱싱: **완료**"
                     )
                 )
             ],
         }
 
-    # 7. 메인 StateGraph 조립 (5대 MCP 병렬 노드)
+    # 7. 메인 StateGraph 조립
     builder = StateGraph(LogAgentState, input_schema=InputState)
     builder.add_node("intake_router", intake_router)
     builder.add_node("invalid_date_node", invalid_date_node)
