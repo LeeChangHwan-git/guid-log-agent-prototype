@@ -43,13 +43,16 @@ flowchart TD
     mcp_interface -->|"Fan-in + operator.add"| normalize_node
     mcp_core_a -->|"Fan-in + operator.add"| normalize_node
     mcp_core_b -->|"Fan-in + operator.add"| normalize_node
-    normalize_node -->|"Fan-out 1"| viz_agent["viz_agent<br/>시각화 서브에이전트"]
+    normalize_node -->|"Fan-out 1"| viz_build_diagram
     normalize_node -->|"Fan-out 2"| err_model
+    subgraph viz_agent["viz_agent (도식화 · HTML 서브그래프)"]
+        viz_build_diagram["viz_build_diagram<br/>왕복 시퀀스 SVG 도식화"] --> viz_render_html["viz_render_html<br/>SVG + 100~400 요약 + HTML 조립"]
+    end
     subgraph err_agent["err_agent (ReAct 서브그래프 / create_agent 교체 영역)"]
         err_model["err_model<br/>장애 원인 추론"] -.->|"RAG 필요 시"| err_wiki_tools["err_wiki_tools<br/>위키 RAG 검색 도구"]
         err_wiki_tools --> err_model
     end
-    viz_agent -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
+    viz_render_html -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
     err_model -->|"Fan-in"| merge_qa
     merge_qa -.->|"Conditional Edge: 해결 완료"| E1(("END"))
     merge_qa -.->|"Conditional Edge: 미해결 시"| hitl_gate["hitl_gate<br/>HITL interrupt 자료 승인 대기"]
@@ -85,7 +88,8 @@ class LogAgentState(InputState):
     logs_by_system: dict[str, list[UnifiedLog]]               # 서버별(EAI 등) 100→200→300→400 정렬
     normalized_logs: list[UnifiedLog]                         # 전체 E2E 왕복 시퀀스 복합 정렬
     wiki_rag_hits: list[str]                                  # err_agent 내부 위키 RAG 검색 결과
-    flow_html: str                                            # 기본 Reducer: 덮어쓰기
+    flow_diagram_svg: str                                     # viz_agent 1단계: 왕복 시퀀스 SVG 도식
+    flow_html: str                                            # viz_agent 2단계: 도식 + 표 통합 HTML
     error_analysis: dict                                      # 기본 Reducer: 덮어쓰기
     report_html: str                                          # 기본 Reducer: 덮어쓰기
     need_board_post: bool                                     # 후속 발화에서 게시판 등록 의도 감지
@@ -118,8 +122,8 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 | **`broadcast_mcp`** | 브로드캐스트 디스패처 | `tx_key` | `{}` (상태 변경 없음) | 일자 검증을 통과한 33자리 `tx_key`를 등록된 모든 MCP 서버 노드로 동시에 쏘는 정적 Fan-out 진입점 |
 | **`mcp_channel` · `mcp_interface` · `mcp_core_a` · `mcp_core_b`** | 서버별 MCP 워커 노드 (4개 병렬) | `tx_key` | `raw_logs` (`list`) | `for` 루프(`make_mcp_node`)로 등록된 각 서버·인터페이스 전용 MCP 호출 노드. 반환 리스트는 `operator.add` Reducer로 자동 병합 |
 | **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `logs_by_system`, `normalized_logs` | `FLAT`(레이아웃 API) · `XML` · `JSON` 개별부 통일 JSON 변환 + ① 서버별(`source_system`) `100→200→300→400` 정렬 + ② E2E 왕복 시퀀스 복합 정렬(요청 `100·200` 오름차순, 응답 `300·400` 내림차순) |
-| **`viz_agent`** | 서브에이전트 1 | `logs_by_system`, `normalized_logs` | `flow_html` | 서버별 `100→200→300→400` 요약과 전체 E2E 왕복 화살표(`from_system → to_system`) 시퀀스 HTML 생성 |
-| **`err_agent`** | 서브에이전트 2 | `normalized_logs` | `error_analysis` | E2E 왕복 시퀀스 기준 **최초 에러 발생 서버/단계(예: CORE_B 400)**와 **에러 전파 경로**, 질문게시판 위키 RAG 유사사례를 종합 분석 |
+| **`viz_agent` (`viz_build_diagram` → `viz_render_html`)** | 서브그래프 1 (시각화) | `logs_by_system`, `normalized_logs` | `flow_diagram_svg`, `flow_html` | ① 4개 서버 생명선과 `100/200/300/400` 왕복 화살표(정상 파랑 / 에러 빨강)를 실제 SVG로 도식화 → ② SVG + 서버별 요약 + 상세 테이블을 HTML로 조립 |
+| **`err_agent` (`err_model` ↔ `err_wiki_tools`)** | 서브그래프 2 (ReAct) | `normalized_logs`, `wiki_rag_hits` | `wiki_rag_hits`, `error_analysis` | E2E 왕복 시퀀스 기준 **최초 에러 발생 서버/단계(예: CORE_B 400)**와 **에러 전파 경로**, 위키 RAG 유사사례를 ReAct 루프로 분석 |
 | **`merge_qa`** | Fan-in 병합·응답 노드 | `flow_html`, `error_analysis`, `messages` | `report_html`, `messages` | 두 서브에이전트 결과를 단일 통합 HTML로 합치고, State를 바탕으로 사용자 질문에 답변 |
 | **`hitl_gate`** | HITL 승인 노드 | `tx_key`, `error_analysis`, `normalized_logs` | `board_draft` | 미해결 시 LLM이 추려낸 게시 자료 초안을 만들고 `interrupt()`로 실행을 중단해 사용자 승인 대기 |
 | **`qna_board`** | 외부 연동 노드 | `board_draft` | `messages` | 사용자가 승인한 초안을 사내 질문게시판 API(또는 MCP)로 등록하고 완료 메시지 기록 |
@@ -222,10 +226,10 @@ final = graph.invoke(Command(resume=approved_draft), config=config)
 | **적합한 작업** | LLM이 도구를 자유롭게 골라가며 문제를 푸는 챗봇 | 100% 지켜야 하는 검증·병렬·순서·승인 파이프라인 | 고정 규칙(일자차단·4개 MCP 병렬·100~400 정렬) + 유연한 추론(위키 RAG 에러분석) |
 | **단독 사용 한계** | 일자 차단을 프롬프트에 맡기면 누락 위험, 4개 MCP 동시 브로드캐스트 보장 어려움 | 모든 단순 도구 루프까지 일일이 엣지를 짜야 함 | 두 방식의 장점만 결합 |
 
-### `get_graph(xray=True)`로 하이브리드 내부까지 한눈에 보기
-* `err_agent`처럼 내부에 ReAct 서브그래프(`err_model ↔ err_wiki_tools`)를 품은 노드를 장착한 뒤:
-  * `graph.get_graph().draw_mermaid_png()` → `err_agent`가 **박스 1개**로 요약되어 표시
-  * `graph.get_graph(xray=True).draw_mermaid_png()` → `err_agent` **내부의 `model ↔ tools` 루프까지 통째로 펼쳐져** 표시!
+### `get_graph(xray=True)`로 양쪽 서브그래프 내부까지 한눈에 보기
+* **`viz_agent`**(`viz_build_diagram` → `viz_render_html`)와 **`err_agent`**(`err_model` ↔ `err_wiki_tools`)를 모두 서브그래프로 장착한 뒤:
+  * `graph.get_graph().draw_mermaid_png()` → 두 서브에이전트가 각각 **박스 1개씩** 요약되어 표시
+  * `graph.get_graph(xray=True).draw_mermaid_png()` → **도식화·HTML 서브그래프와 ReAct 에러분석 서브그래프 내부까지 통째로 펼쳐져** 표시!
 * 실제 API 키를 붙일 때는 Mock `err_subgraph`를 **`create_agent(model=..., tools=[search_wiki_rag], system_prompt=...)`** 5줄로 교체해 그대로 장착하면 됩니다.
 
 ---

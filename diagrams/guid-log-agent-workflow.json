@@ -122,9 +122,9 @@
       "col": 3,
       "type": "frontend",
       "label": "시각화 에이전트",
-      "sublabel": "왕복 시퀀스 HTML",
-      "tag": "병렬 1",
-      "explanation": "logs_by_system(서버별 100→200→300→400)과 normalized_logs(E2E 왕복 시퀀스)를 읽어 어느 서버에서 보낸 요청/응답인지 화살표(from→to)와 함께 HTML로 시각화합니다."
+      "sublabel": "SVG도식→HTML",
+      "tag": "Subgraph 1",
+      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html)로 동작합니다. ① 4개 서버 생명선과 100/200/300/400 왕복 화살표(정상 파랑 / 에러 빨강)를 실제 SVG로 도식화하고, ② SVG 도식 + 서버별 요약 + 상세 테이블을 HTML로 조립합니다(xray=True 시 내부 전개)."
     },
     {
       "id": "err_agent",
@@ -332,10 +332,10 @@
     },
     {
       "dot": "emerald",
-      "title": "하이브리드 (StateGraph × create_agent)",
+      "title": "병렬 서브그래프 (도식·HTML + ReAct)",
       "items": [
-        "바깥 고정 규칙(일자차단·4개 MCP 병렬·100~400 정렬·HITL)은 StateGraph로 100% 결정론적 강제",
-        "안쪽 에러분석 서브에이전트는 create_agent 방식 ReAct 루프(model ↔ wiki_tools)로 장착 (xray=True 전개)"
+        "viz_agent 서브그래프: viz_build_diagram(SVG 시퀀스 도식화) → viz_render_html(HTML 조립)",
+        "err_agent 서브그래프: create_agent 방식 ReAct 루프(err_model ↔ err_wiki_tools) — xray=True로 양쪽 모두 전개"
       ]
     }
   ]

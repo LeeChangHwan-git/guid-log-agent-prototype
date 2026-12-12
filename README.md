@@ -37,7 +37,7 @@ flowchart LR
     M2 -->|"operator.add"| N
     M3 -->|"operator.add"| N
     M4 -->|"operator.add"| N
-    N -->|"병렬 Fan-out 1"| V["시각화 서브에이전트<br/>호출흐름 HTML"]
+    N -->|"병렬 Fan-out 1"| V["시각화 서브그래프<br/>SVG 시퀀스 도식화 → HTML 조립"]
     N -->|"병렬 Fan-out 2"| E["에러분석 서브에이전트<br/>표준에러 + 위키 RAG"]
     V --> M["통합 HTML 빌더 & Q&A<br/>Fan-in / add_messages"]
     E --> M
@@ -60,7 +60,7 @@ flowchart LR
    - **기초 용어 정리**(`InputState` · `StateGraph` · `State` · `Node` · `Edge` · `Conditional Edge` · `Reducer` · `Fan-out/Fan-in` · `Checkpointer` · `HITL`)
    - **`create_agent` vs 직접 조립 `StateGraph` 비교** 및 **하이브리드 패턴(`get_graph(xray=True)`)** 상세 해설
 3. **[Google Colab 실행 노트북](guid_log_agent_langgraph.ipynb)**
-   - API 키 없이 바로 `get_graph(xray=True).draw_mermaid_png()`(바깥 `StateGraph` + 안쪽 `err_agent` ReAct 루프 전개) 및 4단계 채팅 테스트 실행 가능
+   - API 키 없이 바로 `get_graph(xray=True).draw_mermaid_png()`(바깥 `StateGraph` + 안쪽 `viz_agent` SVG·HTML 서브그래프 + `err_agent` ReAct 서브그래프 전개) 및 4단계 채팅 테스트 실행 가능
 
 ---
 

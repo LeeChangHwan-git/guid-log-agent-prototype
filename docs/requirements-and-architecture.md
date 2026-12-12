@@ -96,9 +96,10 @@ class UnifiedLog(TypedDict):
 
 ### 4.3 병렬 서브에이전트 (Fan-out / Fan-in) & `create_agent` 하이브리드 전략
 * 정규화 완료 직후 **시각화 서브에이전트**(`flow_html`)와 **에러분석 서브에이전트**(`error_analysis`)를 동시에 실행합니다.
-* **하이브리드 패턴**:
-  * **절대 틀리면 안 되는 고정 구간**(당일 GUID 일자 차단, 4개 MCP 동시 브로드캐스트, `100/200/300/400` 복합 정렬, HITL 승인)은 **`StateGraph` 노드·엣지**로 100% 결정론적으로 강제합니다.
-  * **유연한 추론·도구 검색이 필요한 서브에이전트 구간**(`err_agent`의 위키 RAG 검색 루프)은 **`create_agent` 방식의 ReAct 서브그래프(`model ↔ tools`)**로 조립해 `StateGraph`의 노드 자리에 그대로 장착합니다.
+* **병렬 서브그래프 2종 구성**:
+  * **서브에이전트 1 (`viz_agent` 서브그래프)**: `viz_build_diagram`(정렬된 로그 → 실제 SVG 왕복 시퀀스 도식화) → `viz_render_html`(SVG 도식 + 서버별 `100~400` 요약 + 상세 테이블 HTML 조립)
+  * **서브에이전트 2 (`err_agent` 서브그래프)**: `err_model ↔ err_wiki_tools` ReAct 루프 (`create_agent`로 교체 가능)
+  * **고정 구간 (`StateGraph`)**: 당일 GUID 일자 차단, 4개 MCP 동시 브로드캐스트, `100/200/300/400` 복합 정렬, HITL 승인은 100% 결정론적으로 강제합니다.
 * 두 서브에이전트는 서로 다른 `State` 키에 결과를 기록하므로 상태 충돌이 없으며, 둘 다 완료되는 시점에 `merge_qa` 노드로 합류(Fan-in)해 단일 통합 HTML을 생성합니다.
 
 ### 4.4 질문게시판 위키화(RAG)와 지식 선순환 (Knowledge Flywheel)
