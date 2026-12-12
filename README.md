@@ -26,7 +26,7 @@ guid-log-agent-prototype/
 
 ```mermaid
 flowchart LR
-    U["사용자 입력<br/>GUID 36자 / 질문"] --> R{"진입 · 일자 라우터<br/>GUID 일자 == 오늘"}
+    U["사용자 자연어 채팅<br/>InputState: messages"] --> R{"진입 · 일자 라우터<br/>GUID 추출 및 일자==오늘"}
     R -->|"일자 불일치 / 형식오류"| ERR["에러 응답 노드<br/>invalid_date_node → END"]
     R -->|"오늘 GUID 33자"| F["전체 서버·I/F MCP<br/>Send 브로드캐스트 Fan-out"]
     F -->|"operator.add Reducer"| N["파싱 · 경로정렬 코드 노드<br/>FLAT→레이아웃API / XML→JSON / JSON"]
@@ -50,10 +50,10 @@ flowchart LR
    - 통일 로그 스키마(`UnifiedLog`) 및 `FLAT` · `XML` · `JSON` 결정론적 정규화 전략
    - 병렬 서브에이전트, 질문게시판 위키 RAG 선순환, HITL 승인 설계
 2. **[LangGraph `StateGraph` 핵심 개념 해설서](docs/langgraph-stategraph-guide.md)**
-   - **기초 용어 정리**(`StateGraph` · `State` · `Node` · `Edge` · `Conditional Edge` · `Reducer` · `Send` · `Checkpointer` · `HITL`)
-   - 3갈래 `Conditional Edge`, `Send` 동적 브로드캐스트, Fan-out/Fan-in, `HITL interrupt()` + `Command(resume=...)` 상세 해설
+   - **기초 용어 정리**(`InputState` · `StateGraph` · `State` · `Node` · `Edge` · `Conditional Edge` · `Reducer` · `Send` · `Checkpointer` · `HITL`)
+   - `InputState`(외부 채팅 입력)와 `LogAgentState`(내부 전체 상태) 분리 패턴 및 노드·엣지 상세 해설
 3. **[Google Colab 실행 노트북](guid_log_agent_langgraph.ipynb)**
-   - API 키 없이 바로 `draw_mermaid_png()` 그래프 시각화, 어제 GUID 에러 튕김 테스트, 오늘 GUID Mock 실행·HITL 중단/재개 체험 가능
+   - API 키 없이 바로 `draw_mermaid_png()` 시각화 및 4단계 채팅 테스트(어제 GUID 차단 → 오늘 GUID 분석 → 후속 Q&A → 질문게시판 HITL 승인) 실행 가능
 
 ---
 

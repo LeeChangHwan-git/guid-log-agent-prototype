@@ -52,9 +52,9 @@
       "lane": "ui",
       "col": 0,
       "type": "external",
-      "label": "사용자 입력",
-      "sublabel": "GUID 36자 / 질문",
-      "explanation": "사용자가 36자 GUID(0..5 프리픽스 + 6..13 YYYYMMDD 일자 + 14..32 고유키 + 33..35 순번)를 입력하거나 후속 질문을 보냅니다."
+      "label": "사용자 채팅",
+      "sublabel": "InputState: messages",
+      "explanation": "사용자는 오직 자연어 채팅 메시지 1개만 입력합니다(InputState). 예: 'SYS00120261212... 에러 분석해줘' 또는 후속 질문 '질문게시판에 올려줘'."
     },
     {
       "id": "intake_router",
@@ -62,9 +62,9 @@
       "col": 0,
       "type": "backend",
       "label": "진입·일자 라우터",
-      "sublabel": "guid[6:14]==오늘",
+      "sublabel": "GUID 추출·일자검증",
       "tag": "Conditional",
-      "explanation": "최초 요청 시 guid[6:14](0-based 인덱스 6부터 8자리 YYYYMMDD)가 에이전트 서버의 오늘 날짜인지 검증합니다. 오늘이 아니면 invalid_date_node로 튕기고, 오늘이면 앞 33자리로 MCP 브로드캐스트, 기존 세션 후속 질문이면 Q&A로 분기합니다."
+      "explanation": "messages[-1]에서 36자 GUID와 의도를 자동 추출하고, guid[6:14](YYYYMMDD)가 에이전트 서버 오늘 날짜인지 검증합니다. 누락·불일치면 invalid_date_node로 튕기고, 당일이면 33자 브로드캐스트, 기존 세션 후속 질문이면 Q&A로 분기합니다."
     },
     {
       "id": "invalid_date_node",
@@ -315,10 +315,10 @@
   "cards": [
     {
       "dot": "rose",
-      "title": "진입 일자 검증 가드 (Fail-fast)",
+      "title": "InputState 분리 & 진입 일자 검증",
       "items": [
-        "최초 GUID 요청 시 guid[6:14](0-based 8자리 YYYYMMDD)와 서버 오늘 날짜 비교",
-        "불일치 또는 36자 미만이면 MCP 조회 전 invalid_date_node로 에러 반환 후 즉시 END"
+        "외부 입력은 messages 1개만 허용(input_schema=InputState) — 내부 State는 노드가 점진적으로 채움",
+        "intake_router가 문장에서 36자 GUID를 추출해 guid[6:14]와 서버 오늘 날짜 비교, 불일치 시 즉시 END"
       ]
     },
     {

@@ -11,7 +11,8 @@ LangGraph는 AI 에이전트의 작업 흐름을 **순서도(그래프)** 형태
 | 기초 용어 | 쉬운 비유 | 핵심 역할 | 이 프로젝트에서의 예시 |
 | :--- | :--- | :--- | :--- |
 | **`StateGraph`** | 전체 업무 순서도 | 작업자(`Node`)와 이동 경로(`Edge`)를 묶어 실행 가능한 에이전트로 컴파일하는 틀 | `builder = StateGraph(LogAgentState)` |
-| **`State` (상태)** | 공용 화이트보드 | 그래프 안의 모든 노드가 함께 읽고 쓰는 공유 데이터(`TypedDict`) | 현재 `guid`, 수집된 `raw_logs`, `report_html`, 대화 `messages` |
+| **`InputState`** | 외부 접수 창구 | 유저가 최초로 넘길 수 있는 입력 필드만 제한한 스키마 (`input_schema`) | 유저는 오직 채팅 `messages` 1개만 입력 (나머지 필드는 비어있는 상태로 시작) |
+| **`State` (상태)** | 공용 화이트보드 | 그래프 안의 모든 노드가 단계별로 채워가고 함께 읽고 쓰는 전체 공유 데이터(`TypedDict`) | `messages` + 노드가 점진적으로 채우는 `guid`, `raw_logs`, `report_html` 등 |
 | **`Node` (노드)** | 담당 작업자 (함수) | 화이트보드(`State`)에서 필요한 값을 읽고 실제 작업을 한 뒤, 바꿀 필드만 반환하는 파이썬 함수 | `intake_router`, `normalize_node`, `viz_agent`, `err_agent` |
 | **`Edge` (엣지)** | 고정 화살표 | "A 작업이 끝나면 무조건 B로 이동"하는 고정 연결선 | `normalize_node` → `viz_agent`, `hitl_gate` → `qna_board` |
 | **`Conditional Edge`** | 갈림길 (if/else 신호등) | `State` 값을 보고 다음에 어느 노드로 갈지 조건에 따라 분기하는 화살표 | 오늘 날짜가 아니면 `invalid_date_node`, 맞으면 `fetch_one_mcp` |
@@ -29,7 +30,7 @@ LangGraph는 AI 에이전트의 작업 흐름을 **순서도(그래프)** 형태
 
 ```mermaid
 flowchart TD
-    S(("START")) --> intake_router["intake_router<br/>GUID 일자 검증 및 33자 키 추출"]
+    S(("START")) --> intake_router["intake_router<br/>문장 내 36자 GUID 추출 · 일자 검증 · 의도 판별"]
     intake_router -.->|"Conditional Edge 1: 오늘 날짜 아님 / 형식 오류"| invalid_date_node["invalid_date_node<br/>조회 불가 에러 안내 반환"]
     invalid_date_node --> E0(("END"))
     intake_router -.->|"Conditional Edge 2 + Send: 오늘 GUID 브로드캐스트"| fetch_one_mcp["fetch_one_mcp x N<br/>서버·I/F별 MCP 병렬 호출"]
@@ -47,14 +48,24 @@ flowchart TD
 
 ---
 
-## 2. `State`와 `Reducer` — 공유 데이터판과 병합 규칙
+## 2. `InputState`, `State`, 그리고 `Reducer` — 입력 vs 내부 상태와 병합 규칙
 
-LangGraph에서는 모든 노드가 하나의 **`State`(`TypedDict`)**를 읽고, 자신이 바꿀 필드만 딕셔너리로 반환합니다. 이때 **"기존 State 값과 노드가 새로 반환한 값을 어떻게 합칠지"**를 결정하는 함수가 **`Reducer`**입니다.
+### 자주 하는 오해: "노드 파라미터가 `state: LogAgentState`면 처음부터 모든 값이 다 채워져 들어오나요?"
+**아닙니다!** `LogAgentState`는 그래프가 끝날 때까지 각 노드가 차례대로 채워나갈 **전체 공용 화이트보드의 설계도**일 뿐입니다.
+* 외부(유저)가 최초로 `graph.invoke(...)`에 넘기는 값은 **`InputState`에 정의된 `messages` 딱 하나**(예: `"SYS00120261212... 이거 분석해줘"`)입니다.
+* 최초 시점에 `raw_logs`, `normalized_logs`, `report_html` 등은 **전부 비어 있으며**, `intake_router`가 문장에서 `guid`를 추출해 채우면 다음 노드가 그 값을 이어받아 차례대로 빈칸을 채워나갑니다.
+* 그래서 노드 내부에서는 아직 채워지지 않았을 수 있는 키를 안전하게 읽기 위해 `state.get("normalized_logs")`처럼 `.get()`을 사용합니다.
+
+LangGraph에서는 모든 노드가 이 `State`를 읽고 자신이 바꿀 필드만 딕셔너리로 반환하며, **"기존 State 값과 노드가 새로 반환한 값을 어떻게 합칠지"** 결정하는 함수가 **`Reducer`**입니다.
 
 ```python
-class LogAgentState(TypedDict):
+# 1) 유저가 실제로 입력하는 외부 스키마 (채팅 메시지 하나만 입력!)
+class InputState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]      # Reducer 1: 대화 누적
-    guid: str                                                 # 기본 Reducer: 덮어쓰기
+
+# 2) 에이전트 내부 전체 State (각 노드가 단계별로 채워가는 공용 화이트보드)
+class LogAgentState(InputState):
+    guid: str                                                 # 문장에서 추출한 36자 GUID
     tx_key: str                                               # 앞 33자 거래키
     guid_date: str                                            # guid[6:14] 추출 일자 (YYYYMMDD)
     is_today_guid: bool                                       # 에이전트 서버 오늘 날짜 일치 여부
@@ -64,8 +75,11 @@ class LogAgentState(TypedDict):
     flow_html: str                                            # 기본 Reducer: 덮어쓰기
     error_analysis: dict                                      # 기본 Reducer: 덮어쓰기
     report_html: str                                          # 기본 Reducer: 덮어쓰기
-    need_board_post: bool                                     # 기본 Reducer: 덮어쓰기
+    need_board_post: bool                                     # 후속 발화에서 게시판 등록 의도 감지
     board_draft: dict                                         # 기본 Reducer: 덮어쓰기
+
+# 그래프 선언 시 input_schema 지정
+builder = StateGraph(LogAgentState, input_schema=InputState)
 ```
 
 ### 왜 필드마다 다른 `Reducer`를 쓰나요?
@@ -86,7 +100,7 @@ class LogAgentState(TypedDict):
 
 | 노드명 | 유형 | 입력 | 반환(갱신하는 State 키) | 역할 설명 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`intake_router`** | 진입 · 검증 노드 | `guid`, `normalized_logs` | `tx_key`, `guid_date`, `is_today_guid`, `validation_error` | 최초 요청 시 36자 GUID에서 `guid[6:14]`(`YYYYMMDD`)를 추출해 에이전트 서버 오늘 날짜와 비교하고 검증 결과를 State에 기록 |
+| **`intake_router`** | 진입 · 파싱 · 검증 노드 | `messages[-1]`, `normalized_logs` | `guid`, `tx_key`, `guid_date`, `is_today_guid`, `validation_error`, `need_board_post` | 유저의 자연어 채팅 문장에서 36자 GUID를 자동 추출해 `guid[6:14]`가 서버 오늘 날짜인지 검증하고, 후속 턴의 게시판 등록 의도까지 판별 |
 | **`invalid_date_node`** | 예외 응답 노드 | `validation_error` | `messages` | `guid[6:14]`가 오늘 날짜가 아니거나 GUID 형식이 잘못된 경우 조회 불가 안내 `AIMessage`를 반환하고 즉시 `END` |
 | **`fetch_one_mcp`** | 병렬 워커 노드 | `Send` payload (`server`, `tx_key`) | `raw_logs` (`list`) | 지정된 1개 서버/인터페이스 MCP를 호출해 해당 거래의 로그 스냅샷 Row들을 통일 양식으로 반환 |
 | **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `normalized_logs` | `FLAT`(레이아웃 API) · `XML`(파서) · `JSON` 개별부를 통일 JSON(`parsed_body`)으로 변환하고 뒤 3자리 `seq_no` 순 정렬 |

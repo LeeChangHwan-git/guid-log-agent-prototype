@@ -26,8 +26,8 @@
       "id": "user",
       "type": "external",
       "label": "운영자",
-      "sublabel": "GUID · 승인",
-      "explanation": "사내 거래 장애 또는 흐름 확인 시 36자 GUID를 입력하고, 통합 HTML 리포트를 확인하며 후속 질문 및 질문게시판 등록 승인을 수행합니다."
+      "sublabel": "자연어 채팅 · 승인",
+      "explanation": "채팅창에 자연어 문장(InputState.messages)으로 GUID 조회·후속 질문·게시판 등록 요청 및 HITL 승인을 수행합니다."
     },
     {
       "id": "chat_ui",
@@ -40,9 +40,9 @@
       "id": "date_guard",
       "type": "security",
       "label": "일자 검증 라우터",
-      "sublabel": "guid[6:14]==오늘",
+      "sublabel": "GUID 추출·일자검증",
       "tag": "Fail-fast",
-      "explanation": "최초 GUID 요청 시 0-based 인덱스 6부터 8자리(YYYYMMDD)가 에이전트 서버의 오늘 날짜인지 검증합니다. 오늘이 아니면 MCP 조회를 실행하지 않고 invalid_date_node에서 에러 메시지를 반환 후 종료합니다."
+      "explanation": "InputState.messages의 자연어 문장에서 36자 GUID와 후속 의도를 추출하고, guid[6:14](YYYYMMDD)가 서버 오늘 날짜인지 검증합니다. 누락·불일치 시 MCP 조회 없이 invalid_date_node에서 에러 응답 후 종료합니다."
     },
     {
       "id": "langgraph_core",
@@ -230,10 +230,10 @@
   "cards": [
     {
       "dot": "rose",
-      "title": "진입 일자 검증 (Fail-fast)",
+      "title": "InputState & 진입 일자 검증 (Fail-fast)",
       "items": [
-        "guid[6:14](8자리 YYYYMMDD)가 서버 오늘 날짜가 아니면 invalid_date_node로 즉시 차단",
-        "당일 거래만 MCP 브로드캐스트로 전달해 불필요한 전 서버 조회 부하 방지"
+        "외부 입력은 자연어 messages 1개로 제한(InputState)하고 라우터가 36자 GUID와 의도를 자동 추출",
+        "guid[6:14](YYYYMMDD)가 서버 오늘 날짜가 아니면 invalid_date_node로 즉시 차단해 MCP 부하 방지"
       ]
     },
     {
