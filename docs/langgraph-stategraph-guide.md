@@ -18,7 +18,7 @@ LangGraph는 AI 에이전트의 작업 흐름을 **순서도(그래프)** 형태
 | **`Conditional Edge`** | 갈림길 (if/else 신호등) | `State` 값을 보고 다음에 어느 노드로 갈지 조건에 따라 분기하는 화살표 | 오늘 날짜가 아니면 `invalid_date_node`, 맞으면 `fetch_one_mcp` |
 | **`Reducer` (리듀서)** | 화이트보드 기록 규칙 | 기존 `State` 값에 새 값을 **덮어쓸지** 아니면 **뒤에 이어 붙일지** 정하는 병합 함수 | `add_messages`(대화 누적), `operator.add`(병렬 로그 합치기) |
 | **`START` / `END`** | 출발점 / 종료점 | 그래프 실행이 시작되고 끝나는 특수 지점 | `START` → `intake_router`, `invalid_date_node` → `END` |
-| **`Send` (Fan-out) & `Fan-in`** | 여러 명 동시 출동 & 합류 | 실행 시점에 작업자를 N개 복제해 동시에 돌리고(`Fan-out`), 모두 끝나면 한 노드로 합침(`Fan-in`) | 등록된 전체 서버 MCP에 33자리 키 동시 조회 후 `normalize_node`로 합류 |
+| **`Fan-out` & `Fan-in`** | 여러 명 동시 출동 & 합류 | 한 노드에서 여러 노드로 동시에 뻗어 병렬 실행(`Fan-out`)하고, 모두 끝난 뒤 한 노드로 모음(`Fan-in`) | `broadcast_mcp` → 4개 MCP 노드 동시 조회 후 `normalize_node`로 합류 |
 | **`Checkpointer` & `HITL`** | 세이브 파일 & 일시정지 | 세션(`thread_id`)별 `State`를 자동 저장하고, 중요 작업 전 `interrupt()`로 멈춰 사람 승인 후 재개 | 후속 질문 시 DB 재조회 생략, 질문게시판 등록 전 초안 승인 |
 
 ### 동작 흐름을 한 문장으로 요약하면?
@@ -31,11 +31,18 @@ LangGraph는 AI 에이전트의 작업 흐름을 **순서도(그래프)** 형태
 ```mermaid
 flowchart TD
     S(("START")) --> intake_router["intake_router<br/>문장 내 36자 GUID 추출 · 일자 검증 · 의도 판별"]
-    intake_router -.->|"Conditional Edge 1: 오늘 날짜 아님 / 형식 오류"| invalid_date_node["invalid_date_node<br/>조회 불가 에러 안내 반환"]
+    intake_router -.->|"Conditional Edge 1: 오늘 날짜 아님 / GUID 누락"| invalid_date_node["invalid_date_node<br/>조회 불가 에러 안내 반환"]
     invalid_date_node --> E0(("END"))
-    intake_router -.->|"Conditional Edge 2 + Send: 오늘 GUID 브로드캐스트"| fetch_one_mcp["fetch_one_mcp x N<br/>서버·I/F별 MCP 병렬 호출"]
+    intake_router -.->|"Conditional Edge 2: 오늘 GUID 통과"| broadcast_mcp["broadcast_mcp<br/>전체 MCP 정적 Fan-out"]
     intake_router -.->|"Conditional Edge 3: 후속 질문"| merge_qa
-    fetch_one_mcp -->|"Fan-in + operator.add"| normalize_node["normalize_node<br/>FLAT·XML·JSON 파싱 및 경로순번 소팅"]
+    broadcast_mcp --> mcp_channel["mcp_channel<br/>채널 DB (JSON)"]
+    broadcast_mcp --> mcp_interface["mcp_interface<br/>인터페이스 DB (XML)"]
+    broadcast_mcp --> mcp_core_a["mcp_core_a<br/>업무서버 A (FLAT)"]
+    broadcast_mcp --> mcp_core_b["mcp_core_b<br/>업무서버 B (FLAT)"]
+    mcp_channel -->|"Fan-in + operator.add"| normalize_node["normalize_node<br/>FLAT·XML·JSON 파싱 및 경로순번 소팅"]
+    mcp_interface -->|"Fan-in + operator.add"| normalize_node
+    mcp_core_a -->|"Fan-in + operator.add"| normalize_node
+    mcp_core_b -->|"Fan-in + operator.add"| normalize_node
     normalize_node -->|"Fan-out 1"| viz_agent["viz_agent<br/>시각화 서브에이전트"]
     normalize_node -->|"Fan-out 2"| err_agent["err_agent<br/>에러분석 서브에이전트 + 위키 RAG"]
     viz_agent -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
@@ -102,7 +109,8 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 | :--- | :--- | :--- | :--- | :--- |
 | **`intake_router`** | 진입 · 파싱 · 검증 노드 | `messages[-1]`, `normalized_logs` | `guid`, `tx_key`, `guid_date`, `is_today_guid`, `validation_error`, `need_board_post` | 유저의 자연어 채팅 문장에서 36자 GUID를 자동 추출해 `guid[6:14]`가 서버 오늘 날짜인지 검증하고, 후속 턴의 게시판 등록 의도까지 판별 |
 | **`invalid_date_node`** | 예외 응답 노드 | `validation_error` | `messages` | `guid[6:14]`가 오늘 날짜가 아니거나 GUID 형식이 잘못된 경우 조회 불가 안내 `AIMessage`를 반환하고 즉시 `END` |
-| **`fetch_one_mcp`** | 병렬 워커 노드 | `Send` payload (`server`, `tx_key`) | `raw_logs` (`list`) | 지정된 1개 서버/인터페이스 MCP를 호출해 해당 거래의 로그 스냅샷 Row들을 통일 양식으로 반환 |
+| **`broadcast_mcp`** | 브로드캐스트 디스패처 | `tx_key` | `{}` (상태 변경 없음) | 일자 검증을 통과한 33자리 `tx_key`를 등록된 모든 MCP 서버 노드로 동시에 쏘는 정적 Fan-out 진입점 |
+| **`mcp_channel` · `mcp_interface` · `mcp_core_a` · `mcp_core_b`** | 서버별 MCP 워커 노드 (4개 병렬) | `tx_key` | `raw_logs` (`list`) | `for` 루프(`make_mcp_node`)로 등록된 각 서버·인터페이스 전용 MCP 호출 노드. 반환 리스트는 `operator.add` Reducer로 자동 병합 |
 | **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `normalized_logs` | `FLAT`(레이아웃 API) · `XML`(파서) · `JSON` 개별부를 통일 JSON(`parsed_body`)으로 변환하고 뒤 3자리 `seq_no` 순 정렬 |
 | **`viz_agent`** | 서브에이전트 1 | `normalized_logs` | `flow_html` | 정렬된 로그에서 채널·인터페이스·서버 간 요청/응답 흐름을 추적해 HTML 다이어그램 조각 생성 |
 | **`err_agent`** | 서브에이전트 2 | `normalized_logs` | `error_analysis` | 700B 표준 에러필드 + 전후 스냅샷 + 질문게시판 위키 RAG 검색 결과를 종합해 장애 원인 추론 |
@@ -120,57 +128,56 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 ```python
 builder.add_edge(START, "intake_router")
 builder.add_edge("invalid_date_node", END)
-builder.add_edge("fetch_one_mcp", "normalize_node")
 builder.add_edge("hitl_gate", "qna_board")
 builder.add_edge("qna_board", END)
 ```
 * 조건 없이 고정된 순서로 이동합니다.
 * `START`와 `END`는 그래프의 시작과 종료를 나타내는 특수 노드입니다.
 
-### ② 3갈래 조건부 엣지 (`add_conditional_edges`) + `Send` 동적 Fan-out
+### ② 3갈래 조건부 엣지 (`add_conditional_edges`) — 조기 차단 vs 브로드캐스트 vs Q&A
 ```python
-def route_entry(state: LogAgentState):
-    # 1) 이미 조회된 로그가 있으면 후속 Q&A로 이동
-    if state.get("normalized_logs"):
+def route_entry(state: LogAgentState) -> Literal["invalid_date_node", "broadcast_mcp", "merge_qa"]:
+    if state.get("normalized_logs") and state.get("is_today_guid"):
         return "merge_qa"
-    # 2) 최초 요청에서 오늘 날짜가 아니거나 형식 오류면 에러 노드로 튕김
     if not state.get("is_today_guid"):
         return "invalid_date_node"
-    # 3) 오늘 날짜 검증 통과 → 전체 서버 MCP에 앞 33자리로 브로드캐스트 Fan-out
-    return [
-        Send("fetch_one_mcp", {"server": srv, "tx_key": state["tx_key"]})
-        for srv in MCP_SERVERS
-    ]
+    return "broadcast_mcp"
 
 builder.add_conditional_edges(
     "intake_router",
     route_entry,
-    ["invalid_date_node", "fetch_one_mcp", "merge_qa"],
+    {
+        "invalid_date_node": "invalid_date_node",
+        "broadcast_mcp": "broadcast_mcp",
+        "merge_qa": "merge_qa",
+    },
 )
 ```
-* **라우팅 함수와 노드의 역할 분리**: `intake_router` 노드가 날짜 비교와 State 기록을 수행하고, `route_entry` 함수는 State만 읽고 **어디로 보낼지만 결정**합니다.
-* **조기 차단(Fail-fast)**: 오늘 날짜가 아닌 GUID는 MCP 브로드캐스트까지 가지 않고 `invalid_date_node` → `END`로 즉시 종료됩니다.
-* **시각화 팁**: `add_conditional_edges`의 세 번째 인자(`["invalid_date_node", "fetch_one_mcp", "merge_qa"]`)를 명시해야 `draw_mermaid_png()`가 3갈래 분기 화살표를 모두 정확하게 그려줍니다.
+* **조기 차단(Fail-fast)**: 오늘 날짜가 아니거나 GUID가 누락된 요청은 `broadcast_mcp`로 넘어가지 않고 `invalid_date_node` → `END`로 즉시 종료됩니다.
 
-### ③ 후속 Q&A 종료 vs HITL 분기 (`add_conditional_edges`)
+### ③ 서버별 MCP 정적 Fan-out & Fan-in (왜 `Send` 대신 이 방식을 썼나요?)
 ```python
-def route_after_qa(state: LogAgentState) -> Literal["hitl_gate", "__end__"]:
-    return "hitl_gate" if state.get("need_board_post") else END
+mcp_node_names = []
+for spec in MCP_SERVER_SPECS:
+    node_name = spec["node"]
+    mcp_node_names.append(node_name)
+    builder.add_node(node_name, make_mcp_node(spec))
+    builder.add_edge("broadcast_mcp", node_name)      # 4개 MCP 서버로 동시 병렬 Fan-out
 
-builder.add_conditional_edges(
-    "merge_qa",
-    route_after_qa,
-    {"hitl_gate": "hitl_gate", END: END},
-)
+builder.add_edge(mcp_node_names, "normalize_node")    # 4개 모두 끝나면 Fan-in (operator.add 병합)
 ```
+* **`Send`(동적 Fan-out)와 비교**:
+  * `Send`는 실행 시점에 워커를 복제하므로 `draw_mermaid_png()` 그림에 대표 노드 1개만 보입니다.
+  * 반면 **서버별 MCP 노드를 `for` 루프로 등록하는 정적 Fan-out**은 `MCP_SERVER_SPECS` 리스트만 관리하면 코드가 깔끔하면서도, **`StateGraph` 그림에 `mcp_channel`, `mcp_interface`, `mcp_core_a`, `mcp_core_b`가 모두 병렬 박스로 펼쳐져** 구조가 한눈에 들어옵니다.
+* **합치기는 `Reducer`가 담당**: 4개 MCP 노드는 각자 `[자기 로그]`만 반환하고, `raw_logs: Annotated[list[UnifiedLog], operator.add]`가 4개 결과를 자동으로 합쳐 `normalize_node`로 넘깁니다.
 
-### ④ 정적 병렬 Fan-out & Fan-in — 역할이 다른 서브에이전트 동시 실행
+### ④ 후속 Q&A 종료 vs HITL 분기 & 병렬 서브에이전트 Fan-out / Fan-in
 ```python
-builder.add_edge("normalize_node", "viz_agent")           # 병렬 Fan-out 1
-builder.add_edge("normalize_node", "err_agent")           # 병렬 Fan-out 2
+builder.add_edge("normalize_node", "viz_agent")           # 병렬 서브에이전트 Fan-out 1
+builder.add_edge("normalize_node", "err_agent")           # 병렬 서브에이전트 Fan-out 2
 builder.add_edge(["viz_agent", "err_agent"], "merge_qa")  # Fan-in (둘 다 끝날 때까지 대기)
+builder.add_conditional_edges("merge_qa", route_after_qa, {"hitl_gate": "hitl_gate", END: END})
 ```
-* `normalize_node`에서 두 갈래로 동시에 출발하고, `["viz_agent", "err_agent"]` 리스트 엣지 덕분에 **두 서브에이전트가 모두 완료된 뒤에야** `merge_qa`가 딱 한 번 실행됩니다.
 
 ---
 
@@ -202,7 +209,7 @@ final = graph.invoke(Command(resume=approved_draft), config=config)
 프로토타입 Mock 노트북을 실제 동작하는 에이전트로 발전시킬 때 각 노드를 아래 순서로 교체하면 됩니다.
 
 1. **`intake_router`**: 사내 표준 타임존(`Asia/Seoul`) 고정 및 공휴일/영업일 예외 규칙이 필요하면 확장
-2. **`fetch_one_mcp`**: Mock 대신 `langchain-mcp-adapters`를 연결해 실제 서버별 MCP 도구 호출
+2. **`mcp_channel` ~ `mcp_core_b`**: Mock 대신 `langchain-mcp-adapters`를 연결해 각 서버별 실제 MCP 도구 호출 (`MCP_SERVER_SPECS`에 새 서버 추가 시 자동 확장)
 3. **`normalize_node`**: `FLAT` 포맷일 때 실제 사내 레이아웃 API 호출 + 바이트 슬라이싱 함수, `XML`일 때 `xmltodict.parse()` 적용
 4. **`err_agent`**: 질문게시판 위키 문서를 임베딩한 VectorDB(Chroma/FAISS/PGVector) Retriever 도구 연결
 5. **`viz_agent` & `merge_qa`**: LLM(`ChatOpenAI`, `ChatAnthropic`, `ChatGoogleGenerativeAI` 등)과 구조화 출력(`with_structured_output`) 연결

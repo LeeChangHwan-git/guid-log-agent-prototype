@@ -12,7 +12,7 @@
         "frontend": { "label": "채팅 · 리포트 UI" },
         "backend": { "label": "에이전트 · 메타 서버" },
         "security": { "label": "일자검증 · 에러분석 · HITL" },
-        "messagebus": { "label": "MCP 로그 수집 계층" },
+        "messagebus": { "label": "서버별 MCP 병렬 노드" },
         "database": { "label": "로그 DB · 상태 · 위키 RAG" },
         "cloud": { "label": "사내 질문게시판" }
       }
@@ -48,9 +48,9 @@
       "id": "langgraph_core",
       "type": "backend",
       "label": "LangGraph 코어",
-      "sublabel": "수집·파싱·병합",
+      "sublabel": "브로드캐스트·파싱·병합",
       "tag": "StateGraph",
-      "explanation": "메인 StateGraph 런타임입니다. 일자 검증을 통과한 33자 거래키 브로드캐스트, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율(Fan-out/Fan-in), HITL interrupt 제어를 담당합니다."
+      "explanation": "메인 StateGraph 런타임입니다. broadcast_mcp 정적 병렬 Fan-out, operator.add Reducer 병합, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율, HITL interrupt 제어를 담당합니다."
     },
     {
       "id": "viz_subagent",
@@ -76,26 +76,32 @@
       "explanation": "thread_id 단위로 State 스냅샷(수집 로그, 분석 결과, 대화 이력, interrupt 중단점)을 영속화합니다."
     },
     {
-      "id": "mcp_gateway",
+      "id": "mcp_channel",
       "type": "messagebus",
-      "label": "서버·I/F MCP",
-      "sublabel": "33자 브로드캐스트",
-      "tag": "통일 양식",
-      "explanation": "각 채널, 인터페이스계, 업무 서버별로 구성된 MCP 서버 집합입니다. 33자리 거래키로 각 DB를 병렬 조회해 통일된 UnifiedLog 양식으로 반환합니다."
+      "label": "mcp_channel",
+      "sublabel": "채널 DB (JSON)",
+      "explanation": "채널(인터넷뱅킹·스마트뱅킹·단말) 로그 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
     },
     {
-      "id": "channel_if_db",
-      "type": "database",
-      "label": "채널·I/F DB",
-      "sublabel": "700B + 개별부",
-      "explanation": "인터넷뱅킹·스마트뱅킹·단말 등 채널과 인터페이스계(MCI/EAI/FEP 등)의 송수신 전문 스냅샷이 저장된 DB입니다."
+      "id": "mcp_interface",
+      "type": "messagebus",
+      "label": "mcp_interface",
+      "sublabel": "I/F DB (XML)",
+      "explanation": "인터페이스계(MCI/EAI/FEP) 로그 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
     },
     {
-      "id": "core_server_db",
-      "type": "database",
-      "label": "업무 서버 DB",
-      "sublabel": "FLAT·XML·JSON",
-      "explanation": "여러 사내 업무 서버가 각각 보관하는 인바운드/아웃바운드 요청·응답 스냅샷 DB입니다."
+      "id": "mcp_core_a",
+      "type": "messagebus",
+      "label": "mcp_core_a",
+      "sublabel": "업무서버 A (FLAT)",
+      "explanation": "사내 업무 서버 A의 송수신 전문 스냅샷 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
+    },
+    {
+      "id": "mcp_core_b",
+      "type": "messagebus",
+      "label": "mcp_core_b",
+      "sublabel": "업무서버 B (FLAT)",
+      "explanation": "사내 업무 서버 B의 송수신 전문 스냅샷 DB를 앞 33자 거래키로 조회하는 전용 MCP 노드입니다."
     },
     {
       "id": "layout_server",
@@ -127,8 +133,8 @@
     },
     {
       "kind": "region",
-      "label": "사내 거래 로그 · 메타 계층",
-      "wraps": ["mcp_gateway", "channel_if_db", "core_server_db", "layout_server"]
+      "label": "서버별 MCP 병렬 노드 & 메타 계층",
+      "wraps": ["mcp_channel", "mcp_interface", "mcp_core_a", "mcp_core_b", "layout_server"]
     },
     {
       "kind": "region",
@@ -141,7 +147,7 @@
       "id": "c_user_ui",
       "from": "user",
       "to": "chat_ui",
-      "label": "GUID / 승인",
+      "label": "채팅 / 승인",
       "variant": "emphasis"
     },
     {
@@ -166,23 +172,32 @@
       "variant": "dashed"
     },
     {
-      "id": "c_core_mcp",
+      "id": "c_core_m1",
       "from": "langgraph_core",
-      "to": "mcp_gateway",
-      "label": "33자 병렬조회",
+      "to": "mcp_channel",
+      "label": "Fan-out 1",
       "variant": "emphasis"
     },
     {
-      "id": "c_mcp_ifdb",
-      "from": "mcp_gateway",
-      "to": "channel_if_db",
-      "label": "로그 조회"
+      "id": "c_core_m2",
+      "from": "langgraph_core",
+      "to": "mcp_interface",
+      "label": "Fan-out 2",
+      "variant": "emphasis"
     },
     {
-      "id": "c_mcp_coredb",
-      "from": "mcp_gateway",
-      "to": "core_server_db",
-      "label": "로그 조회"
+      "id": "c_core_m3",
+      "from": "langgraph_core",
+      "to": "mcp_core_a",
+      "label": "Fan-out 3",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_m4",
+      "from": "langgraph_core",
+      "to": "mcp_core_b",
+      "label": "Fan-out 4",
+      "variant": "emphasis"
     },
     {
       "id": "c_core_layout",
@@ -238,9 +253,9 @@
     },
     {
       "dot": "cyan",
-      "title": "분산 로그 수집 & 정규화",
+      "title": "서버별 MCP 병렬 노드 & 정규화",
       "items": [
-        "앞 33자 거래키로 전체 서버·인터페이스 MCP에 동시 브로드캐스트",
+        "mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드로 정적 병렬 Fan-out 후 operator.add 병합",
         "FLAT(레이아웃 API) · XML(파서) · JSON 모두 통일 JSON 개별부로 정규화"
       ]
     },

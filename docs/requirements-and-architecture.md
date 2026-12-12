@@ -108,9 +108,14 @@ flowchart TB
     end
 
     subgraph Internal["사내 거래 로그 · 메타 계층"]
-        Core -->|"오늘 GUID 33자 브로드캐스트"| MCP["서버 · I/F별 MCP 도구"]
-        MCP --> IfDB[("채널 · I/F 로그 DB")]
-        MCP --> CoreDB[("업무 서버별 로그 DB")]
+        Core -->|"33자 병렬 Fan-out"| MCP1["mcp_channel (JSON)"]
+        Core -->|"33자 병렬 Fan-out"| MCP2["mcp_interface (XML)"]
+        Core -->|"33자 병렬 Fan-out"| MCP3["mcp_core_a (FLAT)"]
+        Core -->|"33자 병렬 Fan-out"| MCP4["mcp_core_b (FLAT)"]
+        MCP1 --> IfDB[("채널 · I/F 로그 DB")]
+        MCP2 --> IfDB
+        MCP3 --> CoreDB[("업무 서버별 로그 DB")]
+        MCP4 --> CoreDB
         Core -->|"FLAT 레이아웃 API"| Layout["전문 레이아웃 서버"]
     end
 

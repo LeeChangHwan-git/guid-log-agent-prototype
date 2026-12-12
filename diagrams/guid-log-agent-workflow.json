@@ -81,20 +81,20 @@
       "lane": "orchestrator",
       "col": 1,
       "type": "backend",
-      "label": "브로드캐스트 수집",
-      "sublabel": "전체 MCP Fan-out",
-      "tag": "Send + add",
-      "explanation": "일자 검증을 통과한 GUID의 앞 33자리 거래키로 등록된 모든 서버·인터페이스 MCP에 동시 조회를 던집니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다."
+      "label": "broadcast_mcp",
+      "sublabel": "4개 MCP 정적 Fan-out",
+      "tag": "Fan-out + add",
+      "explanation": "일자 검증을 통과한 GUID의 앞 33자리 거래키로 등록된 4개 서버별 MCP 노드(mcp_channel, mcp_interface, mcp_core_a, mcp_core_b)에 정적 병렬 Fan-out을 시작합니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다."
     },
     {
       "id": "mcp_fleet",
       "lane": "external",
       "col": 1,
       "type": "messagebus",
-      "label": "서버·I/F MCP",
-      "sublabel": "700B 헤더+개별부",
+      "label": "4개 MCP 병렬 노드",
+      "sublabel": "channel·I/F·coreA·B",
       "tag": "Reducer: add",
-      "explanation": "채널, 인터페이스계, 각 업무 서버 DB마다 구성된 MCP 서버입니다. 33자리 거래키로 일치하는 모든 송수신 스냅샷 Row를 통일 양식(헤더 필수필드 + 개별부 포맷/원문)으로 반환합니다."
+      "explanation": "for 루프로 StateGraph에 직접 등록된 서버별 MCP 워커 노드들입니다(mcp_channel: JSON, mcp_interface: XML, mcp_core_a: FLAT, mcp_core_b: FLAT). 각자 담당 DB를 조회해 [로그]를 반환하면 operator.add Reducer가 자동으로 합쳐 normalize_node로 Fan-in 합니다."
     },
     {
       "id": "normalize_node",
@@ -323,11 +323,11 @@
     },
     {
       "dot": "cyan",
-      "title": "State & Reducer 핵심 설계",
+      "title": "State & Reducer · 정적 MCP Fan-out",
       "items": [
-        "raw_logs: Annotated[list, operator.add] — 전체 서버 MCP 병렬 조회 결과를 자동 누적",
-        "messages: Annotated[list, add_messages] — 멀티턴 대화 및 에러/HITL 이력 유지",
-        "guid_date / is_today_guid / normalized_logs / flow_html / error_analysis — 단계별 덮어쓰기"
+        "broadcast_mcp → mcp_channel · mcp_interface · mcp_core_a · mcp_core_b 4개 노드 병렬 Fan-out",
+        "raw_logs: Annotated[list, operator.add] — 4개 MCP 병렬 결과를 자동 병합해 normalize_node로 Fan-in",
+        "messages: Annotated[list, add_messages] — 멀티턴 대화 및 에러/HITL 이력 유지"
       ]
     },
     {

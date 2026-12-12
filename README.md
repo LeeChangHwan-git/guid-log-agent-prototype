@@ -28,8 +28,15 @@ guid-log-agent-prototype/
 flowchart LR
     U["사용자 자연어 채팅<br/>InputState: messages"] --> R{"진입 · 일자 라우터<br/>GUID 추출 및 일자==오늘"}
     R -->|"일자 불일치 / 형식오류"| ERR["에러 응답 노드<br/>invalid_date_node → END"]
-    R -->|"오늘 GUID 33자"| F["전체 서버·I/F MCP<br/>Send 브로드캐스트 Fan-out"]
-    F -->|"operator.add Reducer"| N["파싱 · 경로정렬 코드 노드<br/>FLAT→레이아웃API / XML→JSON / JSON"]
+    R -->|"오늘 GUID 33자"| B0["broadcast_mcp<br/>정적 병렬 Fan-out"]
+    B0 --> M1["mcp_channel<br/>JSON"]
+    B0 --> M2["mcp_interface<br/>XML"]
+    B0 --> M3["mcp_core_a<br/>FLAT"]
+    B0 --> M4["mcp_core_b<br/>FLAT"]
+    M1 -->|"operator.add"| N["파싱 · 경로정렬 코드 노드<br/>FLAT→레이아웃API / XML→JSON / JSON"]
+    M2 -->|"operator.add"| N
+    M3 -->|"operator.add"| N
+    M4 -->|"operator.add"| N
     N -->|"병렬 Fan-out 1"| V["시각화 서브에이전트<br/>호출흐름 HTML"]
     N -->|"병렬 Fan-out 2"| E["에러분석 서브에이전트<br/>표준에러 + 위키 RAG"]
     V --> M["통합 HTML 빌더 & Q&A<br/>Fan-in / add_messages"]
