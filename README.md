@@ -56,8 +56,31 @@ cp .env.example .env
 
 브라우저에서 **`http://127.0.0.1:8000`** 으로 접속하면 아래 기능을 바로 체험할 수 있습니다:
 * **원클릭 예시 GUID 4종** (오늘 장애 거래 / 오늘 정상 거래 / 어제 날짜 차단 / GUID 누락 테스트)
-* **좌측 AI 채팅 패널**: GUID 입력 → 데이터 기반 후속 Q&A (`200↔100 Diff` 비교, 서버별 상세, 지연 구간, 에러 전파/위키 조치) → 미해결 시 **인라인 HITL 수정·승인·취소 카드**
+* **좌측 AI 채팅 패널**: GUID 입력 → 저장된 State 기반 실시간 SSE 스트리밍 후속 Q&A(TTFT ~0.6초, 상단에서 `⚡ Haiku 5.5` / `✦ Sonnet 4.6` 전환) → 미해결 시 **인라인 HITL 인터럽트 승인 카드**(제목·본문 수정 후 승인/취소)
 * **우측 실시간 도식화 캔버스**: **채팅 접기(`⤢ 도식 크게`, `⌘B`)·드래그 리사이저·마우스 줌/팬**으로 도식을 크게 볼 수 있으며, 노드·`DIFF!` 클릭 시 **100개 필드 전용 슬라이드 인스펙터**(실시간 검색 · 7개 카테고리 필터 · 빈 값 숨기기 · 차이만 보기 · 넓게 보기)가 열립니다.
+
+---
+
+## 핵심 설계 포인트 (나중에 참고할 아키텍처 요약)
+
+### 1) 실제 LLM 호출 구간 vs 결정론적 코드 구간
+실무 금융 에이전트에서는 정확도와 비용·속도를 위해 역할을 명확히 나눕니다:
+* **결정론적 코드 (LLM 미사용)**: `intake_router`(일자 검증), 5대 MCP 병렬 조회, `normalize_node`(100개 필드 FLAT/XML/JSON 파싱·100~400 정렬·`200↔100` Diff), `viz_agent`(직사각형 SVG/HTML 렌더링) — 환각 없이 100% 정확·고속 처리
+* **실제 Claude LLM (`src/agent/llm.py`)**:
+  1. `err_agent`: 최초 장애 + `200↔100` Diff + 위키 RAG를 종합한 근본 원인 진단
+  2. `merge_qa` & `/api/chat/stream`: 수집된 24건 로그·100개 전문 필드 기반 자유 멀티턴 Q&A (`.env`에 `ANTHROPIC_API_KEY`가 없으면 Mock 모드로 자동 폴백)
+  3. `hitl_gate`: 대화 맥락과 장애 근거를 정리한 질문게시판 제목·본문 초안 작성
+
+### 2) 후속 질문이 빠른 이유 (재조회 없음 + SSE + Prompt Caching)
+* **MCP 재호출 0회**: `MemorySaver` 체크포인터가 `thread_id`별로 조회된 `normalized_logs`·`hop_pairs`·`error_analysis`·`report_html`을 유지합니다. 새 36자 GUID가 없는 후속 질문은 5대 MCP와 파싱을 건너뛰고 저장된 State를 그대로 재사용합니다.
+* **도식 유지**: 후속 Q&A 응답은 `report_updated: false`로 내려가므로 우측 도식화 iframe과 열어둔 100필드 인스펙터·줌 상태가 리로드되지 않습니다.
+* **실시간 SSE 스트리밍 + Anthropic Prompt Caching**: `/api/chat/stream`이 토큰을 실시간 전송(TTFT ~0.6초)하고, 24건 로그 + 기준 100필드 + 최종/장애 차분 필드에 `cache_control: ephemeral`을 적용해 연속 대화 속도와 토큰 비용을 절감합니다.
+* **동일 세션 새 GUID 리셋**: 같은 대화방에서 다른 GUID를 조회하면 커스텀 리듀서(`merge_or_reset_logs`)가 이전 로그를 깨끗이 초기화합니다.
+
+### 3) HITL 인터럽트 레이어 (`interrupt()` + `Command(resume=...)`)
+* 현재 외부 쓰기(Write) 액션인 **질문게시판 등록 직전(`hitl_gate`)**에 LangGraph 공식 `interrupt()`가 걸려 있습니다.
+* 사용자가 `📌 게시판 등록` 요청 → Claude 초안 생성 → **`interrupt()`에서 그래프 일시정지** → 웹 UI에 인라인 수정·승인 카드 표시 → 승인 시 `POST /api/hitl/resume`이 `Command(resume=draft)`로 그래프를 재개해 `qna_board`가 게시글 등록 + 위키 RAG 자동 인덱싱을 완료합니다 (취소 시 `{"cancelled": True}`로 안전 종료).
+* 추후 고도화 시 **과거 일자 아카이브 조회 승인**, **개인정보 마스킹 해제 승인**, **자동 재처리 실행 전 승인** 등에도 동일한 `interrupt()` 패턴을 확장할 수 있습니다.
 
 ### 2) 원클릭 CLI E2E 자동 검증 (5대 Mock MCP + FastAPI + HTML 파일 생성)
 

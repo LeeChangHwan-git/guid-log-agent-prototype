@@ -239,13 +239,61 @@ final = graph.invoke(Command(resume=approved_draft), config=config)
 
 ---
 
-## 7. 다음 학습 · 구현 확장 체크리스트
+## 7. 실전 프로토타입 구현 반영 사항 (LLM · 인터럽트 레이어 · 성능 최적화)
 
-프로토타입 Mock 노트북을 실제 동작하는 에이전트로 발전시킬 때 각 노드를 아래 순서로 교체하면 됩니다.
+로컬 웹 앱(`run_web.py`)에는 이론 설계에서 한 단계 더 나아가 실전 운영 패턴까지 반영되어 있습니다.
+
+### 7.1 결정론적 코드 vs 실제 Claude LLM 역할 분리 (`src/agent/llm.py`)
+* **결정론적 코드로 유지**: `intake_router`(정규식·당일 검증), 5대 MCP 호출, `normalize_node`(100개 필드 오프셋 파싱·정렬·Diff), `viz_agent`(직사각형 SVG/HTML 생성). LLM에 맡기면 환각·지연·깨짐이 생기는 영역입니다.
+* **실제 Claude LLM 연결 (3곳)**:
+  1. `err_model` (`err_agent` 내부): 최초 에러 + `200↔100` Diff + 위키 RAG를 종합한 근본 원인 진단
+  2. `merge_qa` & `/api/chat/stream`: 24건 로그·100개 전문 필드 스냅샷을 근거로 자유 멀티턴 Q&A 응답
+  3. `hitl_gate`: 대화 맥락을 요약해 질문게시판 제목·본문 초안 생성
+* `.env`에 `ANTHROPIC_API_KEY`가 없으면 규칙 기반 Mock 응답으로 자동 폴백합니다.
+
+### 7.2 HITL 인터럽트 레이어 상세 동작 (`interrupt()` ↔ `Command(resume=...)`)
+```mermaid
+sequenceDiagram
+    participant User as 사용자 (Web UI)
+    participant API as FastAPI (/api/chat/stream, /api/hitl/resume)
+    participant Graph as LangGraph (MemorySaver)
+    participant Board as 사내 질문게시판 / 위키 RAG
+
+    User->>API: "해결이 안 되네 질문게시판에 올려줘"
+    API->>Graph: ainvoke(messages, thread_id)
+    Graph->>Graph: intake_router → merge_qa → hitl_gate (Claude 초안 생성)
+    Graph-->>API: __interrupt__ (실행 일시정지 + draft 반환)
+    API-->>User: 인라인 HITL 승인 카드 렌더링 (제목·본문 수정 가능)
+    alt 사용자가 승인 클릭
+        User->>API: POST /api/hitl/resume (approved=true, 수정된 draft)
+        API->>Graph: ainvoke(Command(resume=draft), thread_id)
+        Graph->>Board: POST /board/posts (게시글 등록 + 위키 자동 인덱싱)
+        Board-->>User: 등록 완료 URL 및 위키 반영 안내
+    else 사용자가 취소 클릭
+        User->>API: POST /api/hitl/resume (approved=false)
+        API->>Graph: ainvoke(Command(resume={"cancelled": true}), thread_id)
+        Graph-->>User: 등록 취소 안내 후 대화 유지
+    end
+```
+* **현재 적용 위치**: 외부 쓰기(Write) 액션인 `hitl_gate`(질문게시판 등록 직전) 1곳
+* **추후 확장 가능 위치**: ① 어제 이전 아카이브 DB 조회 승인, ② 계좌/고객명 마스킹 해제 승인, ③ 장애 거래 재처리·롤백 실행 전 승인
+
+### 7.3 후속 대화 성능 최적화 패턴
+1. **Checkpointer State 재사용 (0 MCP 호출)**: `thread_id`의 `MemorySaver`에 저장된 `normalized_logs`·`hop_pairs`·`error_analysis`를 재사용하므로 후속 질문 시 5대 MCP와 파싱을 다시 돌리지 않습니다.
+2. **동일 세션 새 GUID 리셋 리듀서 (`merge_or_reset_logs`)**: 같은 `thread_id`에서 다른 GUID를 조회하면 `intake_router`가 `[{"__reset__": True}]` 마커를 반환해 기존 `raw_logs`를 초기화합니다 (`src/schemas.py`).
+3. **실시간 SSE 토큰 스트리밍 + Anthropic Prompt Caching**: `/api/chat/stream`이 토큰을 실시간 전송(TTFT ~0.6초)하고, 24건 로그 + 기준 100필드 + 차분 필드에 `cache_control: ephemeral`을 적용합니다.
+4. **도식 iframe 리로드 차단**: 후속 Q&A 응답 시 `report_updated: false`를 반환해 우측 도식·줌·열어둔 100필드 인스펙터 상태를 그대로 유지합니다.
+5. **모델 이원화 선택**: 상단 드롭다운에서 빠른 응답용 **`⚡ Haiku 5.5`**와 정밀 분석용 **`✦ Sonnet 4.6`**을 즉시 전환할 수 있습니다 (Claude 5.x 호환을 위해 `temperature` 파라미터 생략).
+
+---
+
+## 8. 실무 운영 전환 체크리스트
+
+프로토타입을 실제 사내 운영 환경으로 전환할 때 교체할 항목입니다.
 
 1. **`intake_router`**: 사내 표준 타임존(`Asia/Seoul`) 고정 및 공휴일/영업일 예외 규칙이 필요하면 확장
-2. **`mcp_channel` ~ `mcp_core_b`**: Mock 대신 `langchain-mcp-adapters`를 연결해 각 서버별 실제 MCP 도구 호출 (`MCP_SERVER_SPECS`에 새 서버 추가 시 자동 확장)
-3. **`normalize_node`**: `FLAT` 포맷일 때 실제 사내 레이아웃 API 호출 + 바이트 슬라이싱 함수, `XML`일 때 `xmltodict.parse()` 적용
-4. **`err_agent`**: 질문게시판 위키 문서를 임베딩한 VectorDB(Chroma/FAISS/PGVector) Retriever 도구 연결
-5. **`viz_agent` & `merge_qa`**: LLM(`ChatOpenAI`, `ChatAnthropic`, `ChatGoogleGenerativeAI` 등)과 구조화 출력(`with_structured_output`) 연결
-6. **`Checkpointer`**: 프로토타입 `MemorySaver` → 영속 저장소(`SqliteSaver` 또는 `PostgresSaver`)로 교체
+2. **`mcp_channel` ~ `mcp_core_b`**: Mock stdio MCP 대신 각 서버별 실제 운영 MCP 엔드포인트 연결 (`MCP_SERVER_SPECS`에 새 서버 추가 시 자동 확장)
+3. **`normalize_node`**: 실제 사내 전문 레이아웃 메타 API 연동 및 EUC-KR/UTF-8 바이트 오프셋 슬라이싱 적용
+4. **`err_agent`**: 인메모리 위키 검색 대신 VectorDB(Chroma/FAISS/PGVector) 하이브리드 RAG Retriever 연결
+5. **`Checkpointer`**: 프로토타입 `MemorySaver` → 영속 저장소(`SqliteSaver` 또는 `PostgresSaver`)로 교체
+6. **보안/권한 고도화**: 계좌번호·고객명 PII 마스킹, 사내 SSO/RBAC, 감사 로그 적재
