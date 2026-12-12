@@ -1,6 +1,6 @@
 # GUID 거래 로그 대응 에이전트 프로토타입 (LangChain · LangGraph)
 
-사내 분산 거래 환경에서 36자리 `GUID` 식별자로 여러 서버와 인터페이스계의 로그를 수집·정규화·시각화하고, 에러 원인 분석 및 후속 Q&A·질문게시판 에스컬레이션까지 수행하는 **LangGraph `StateGraph` 기반 AI 에이전트 프로토타입** 설계 저장소입니다.
+사내 분산 거래 환경에서 36자리 `GUID` 식별자로 당일 거래 여부를 검증한 뒤, 여러 서버와 인터페이스계의 로그를 수집·정규화·시각화하고 에러 원인 분석 및 후속 Q&A·질문게시판 에스컬레이션까지 수행하는 **LangGraph `StateGraph` 기반 AI 에이전트 프로토타입** 설계 저장소입니다.
 
 ---
 
@@ -26,8 +26,9 @@ guid-log-agent-prototype/
 
 ```mermaid
 flowchart LR
-    U[사용자 입력<br/>GUID 36자 / 질문] --> R{진입 라우터<br/>Conditional Edge}
-    R -->|신규 33자 거래키| F[전체 서버·I/F MCP<br/>Send 브로드캐스트 Fan-out]
+    U[사용자 입력<br/>GUID 36자 / 질문] --> R{진입 · 일자 라우터<br/>guid[6:14] == 오늘}
+    R -->|일자 불일치 / 형식오류| ERR[에러 응답 노드<br/>invalid_date_node → END]
+    R -->|오늘 GUID 33자| F[전체 서버·I/F MCP<br/>Send 브로드캐스트 Fan-out]
     F -->|operator.add Reducer| N[파싱 · 경로정렬 코드 노드<br/>FLAT→레이아웃API / XML→JSON / JSON]
     N -->|병렬 Fan-out 1| V[시각화 서브에이전트<br/>호출흐름 HTML]
     N -->|병렬 Fan-out 2| E[에러분석 서브에이전트<br/>표준에러 + 위키 RAG]
@@ -44,20 +45,21 @@ flowchart LR
 ## 문서 바로가기
 
 1. **[요건 및 시스템 아키텍처 설계서](docs/requirements-and-architecture.md)**
-   - 사내 거래 로그 환경(GUID 36자 구조, 700B 표준헤더 + 개별부)
+   - 사내 거래 로그 환경(GUID 36자 및 `[6:14]` 거래일자 구조, 700B 표준헤더 + 개별부)
+   - 최초 요청 GUID 당일 일자 검증 라우터 (`invalid_date_node` 에러 분기)
    - 통일 로그 스키마(`UnifiedLog`) 및 `FLAT` · `XML` · `JSON` 결정론적 정규화 전략
    - 병렬 서브에이전트, 질문게시판 위키 RAG 선순환, HITL 승인 설계
 2. **[LangGraph `StateGraph` 핵심 개념 해설서](docs/langgraph-stategraph-guide.md)**
-   - `State` · `Reducer`(`add_messages`, `operator.add`) · `Node` · `Edge` · `Conditional Edge`
+   - `State` · `Reducer`(`add_messages`, `operator.add`) · `Node` · `Edge` · 3갈래 `Conditional Edge`
    - `Send` 동적 브로드캐스트, Fan-out/Fan-in, `Checkpointer`, `HITL interrupt()` + `Command(resume=...)`
 3. **[Google Colab 실행 노트북](guid_log_agent_langgraph.ipynb)**
-   - API 키 없이 바로 `draw_mermaid_png()` 그래프 시각화와 Mock 실행·HITL 중단/재개 체험 가능
+   - API 키 없이 바로 `draw_mermaid_png()` 그래프 시각화, 어제 GUID 에러 튕김 테스트, 오늘 GUID Mock 실행·HITL 중단/재개 체험 가능
 
 ---
 
 ## Archify 인터랙티브 다이어그램 보기
 
 `diagrams/` 폴더의 `.html` 파일은 별도 서버 없이 브라우저에서 바로 열 수 있습니다.
-* **`diagrams/guid-log-agent-workflow.html`**: LangGraph `StateGraph` 노드·엣지·서브에이전트 워크플로우
+* **`diagrams/guid-log-agent-workflow.html`**: LangGraph `StateGraph` 노드·엣지·일자 검증 예외 분기·서브에이전트 워크플로우
 * **`diagrams/guid-log-agent-arch.html`**: 전체 시스템 컴포넌트(MCP, 레이아웃 서버, 위키 RAG, 질문게시판) 구성도
 * 각 노드를 클릭하면 LangGraph 역할 설명과 상·하류 경로 추적(Trace)을 확인할 수 있습니다.

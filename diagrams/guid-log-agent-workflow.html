@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark light">
   <meta name="generator" content="archify 3.3.5">
   <meta name="archify-reader-contract" content="declared-wide-v1">
-  <title>GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v2) 다이어그램</title>
+  <title>GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v3) 다이어그램</title>
   <script>
     // Resolve the theme before first paint so light-preference users don't
     // see a dark flash. The toolbar script below re-applies with UI state.
@@ -6209,19 +6209,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
            data-preset-badge-blueprint="블루프린트 / 개정 01"
            data-preset-badge-editorial="에디토리얼 / 현장 노트">
         <div class="pulse-dot"></div>
-        <h1>GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v2)</h1>
+        <h1>GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v3)</h1>
       </div>
     </div>
 
-    <script id="archify-explanations-data" type="application/json">{"user":"사용자가 36자 GUID(33자 고유 거래키 + 3자 순번)를 입력하거나, 조회된 로그를 바탕으로 후속 질문을 입력합니다.","intake_router":"입력에서 앞 33자리 거래키(tx_key)를 추출합니다. 신규 GUID 조회면 브로드캐스트 수집 노드로, 동일 세션 후속 질문이면 통합 Q\u0026A 노드로 분기합니다.","collect_node":"GUID만으로는 경유 서버를 알 수 없으므로 등록된 모든 서버·인터페이스 MCP에 앞 33자리 키로 동시 조회를 던집니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다.","mcp_fleet":"채널, 인터페이스계, 각 업무 서버 DB마다 구성된 MCP 서버입니다. 33자리 거래키로 일치하는 모든 송수신 스냅샷 Row를 통일 양식(헤더 필수필드 + 개별부 포맷/원문)으로 반환합니다.","normalize_node":"LLM 대신 결정론적 코드 노드가 개별부를 통일 JSON으로 변환합니다. FLAT은 거래코드로 레이아웃 서버 API를 호출해 고정길이 파싱하고, XML은 JSON 파서로 변환하며, JSON은 그대로 파싱합니다. 이어서 뒤 3자리 경로순번 기준으로 정렬하고 송수신(Req/Res) 관계를 매핑합니다.","layout_api":"개별부가 FLAT 포맷인 경우에만 거래코드(tx_code)로 호출해 필드명·바이트 오프셋·길이 정의를 가져옵니다. 동일 거래코드 재호출을 줄이기 위해 캐싱합니다.","viz_agent":"정렬된 normalized_logs를 읽어 채널↔인터페이스↔서버 간 요청/응답 시퀀스와 구간별 JSON 전문 스냅샷을 시각화한 HTML 프래그먼트를 생성합니다.","err_agent":"700B 헤더의 에러코드·메시지, 실패 직전/직후 전문 스냅샷, 그리고 사내 질문게시판 위키(RAG)의 유사 장애 사례를 종합해 최초 장애 구간과 원인 가설을 State.error_analysis에 기록합니다.","wiki_rag":"사내 질문게시판을 위키화한 지식 베이스입니다. 에러분석 서브에이전트가 에러코드·거래코드·증상으로 유사 사례와 해결 이력을 검색하는 데 사용합니다.","merge_qa":"시각화와 에러분석 서브에이전트가 모두 완료되면(Fan-in) 흐름도·에러분석·전문 JSON을 단일 통합 HTML(State.report_html)로 결합합니다. 이후 add_messages Reducer로 대화 이력을 유지하며 후속 Q\u0026A에 답합니다.","html_reply":"사용자에게 거래 흐름도, 에러 원인 분석, 위키 유사 사례, 구간별 JSON 전문이 모두 담긴 통합 HTML과 설명 답변을 반환합니다.","checkpointer":"세션(thread_id)별 State 스냅샷과 HITL interrupt() 중단점을 영속화합니다. 덕분에 후속 질문 시 MCP를 재조회하지 않고, 사용자 승인 시 중단 지점부터 바로 게시를 재개합니다.","hitl_gate":"에러가 해결되지 않으면 LLM이 추려낸 자료(GUID, 장애구간, 에러요약, 핵심 전문, 시도한 분석)를 목록으로 제시하고 LangGraph interrupt()로 중단합니다. 사용자가 올릴 자료를 선택·수정 후 승인하면 게시 노드가 재개됩니다.","qna_board":"사용자가 승인한 자료를 사내 질문게시판에 등록합니다. 추후 답변이 달리면 다시 위키 RAG에 반영되어 지식 선순환을 이룹니다."}</script>
+    <script id="archify-explanations-data" type="application/json">{"user":"사용자가 36자 GUID(0..5 프리픽스 + 6..13 YYYYMMDD 일자 + 14..32 고유키 + 33..35 순번)를 입력하거나 후속 질문을 보냅니다.","intake_router":"최초 요청 시 guid[6:14](0-based 인덱스 6부터 8자리 YYYYMMDD)가 에이전트 서버의 오늘 날짜인지 검증합니다. 오늘이 아니면 invalid_date_node로 튕기고, 오늘이면 앞 33자리로 MCP 브로드캐스트, 기존 세션 후속 질문이면 Q\u0026A로 분기합니다.","invalid_date_node":"guid[6:14]가 서버 오늘 날짜와 다르거나 GUID 길이가 36자 미만이면 MCP 조회를 수행하지 않고 조회 불가 에러 메시지를 반환한 뒤 즉시 END합니다.","collect_node":"일자 검증을 통과한 GUID의 앞 33자리 거래키로 등록된 모든 서버·인터페이스 MCP에 동시 조회를 던집니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다.","mcp_fleet":"채널, 인터페이스계, 각 업무 서버 DB마다 구성된 MCP 서버입니다. 33자리 거래키로 일치하는 모든 송수신 스냅샷 Row를 통일 양식(헤더 필수필드 + 개별부 포맷/원문)으로 반환합니다.","normalize_node":"LLM 대신 결정론적 코드 노드가 개별부를 통일 JSON으로 변환합니다. FLAT은 거래코드로 레이아웃 서버 API를 호출해 고정길이 파싱하고, XML은 JSON 파서로 변환하며, JSON은 그대로 파싱합니다. 이어서 뒤 3자리 경로순번 기준으로 정렬합니다.","layout_api":"개별부가 FLAT 포맷인 경우에만 거래코드(tx_code)로 호출해 필드명·바이트 오프셋·길이 정의를 가져옵니다.","viz_agent":"정렬된 normalized_logs를 읽어 채널↔인터페이스↔서버 간 요청/응답 시퀀스와 구간별 JSON 전문 스냅샷을 시각화한 HTML 프래그먼트를 생성합니다.","err_agent":"700B 헤더의 에러코드·메시지, 실패 직전/직후 전문 스냅샷, 그리고 사내 질문게시판 위키(RAG)의 유사 장애 사례를 종합해 최초 장애 구간과 원인 가설을 State.error_analysis에 기록합니다.","wiki_rag":"사내 질문게시판을 위키화한 지식 베이스입니다. 에러분석 서브에이전트가 에러코드·거래코드·증상으로 유사 사례와 해결 이력을 검색합니다.","merge_qa":"시각화와 에러분석 서브에이전트가 모두 완료되면(Fan-in) 흐름도·에러분석·전문 JSON을 단일 통합 HTML(State.report_html)로 결합합니다. 이후 add_messages Reducer로 대화 이력을 유지하며 후속 Q\u0026A에 답합니다.","html_reply":"사용자에게 거래 흐름도, 에러 원인 분석, 위키 유사 사례, 구간별 JSON 전문이 모두 담긴 통합 HTML과 설명 답변을 반환합니다.","checkpointer":"세션(thread_id)별 State 스냅샷과 HITL interrupt() 중단점을 영속화합니다. 덕분에 후속 질문 시 MCP를 재조회하지 않고, 사용자 승인 시 중단 지점부터 바로 게시를 재개합니다.","hitl_gate":"에러가 해결되지 않으면 LLM이 추려낸 자료를 목록으로 제시하고 LangGraph interrupt()로 중단합니다. 사용자가 올릴 자료를 선택·수정 후 승인하면 게시 노드가 재개됩니다.","qna_board":"사용자가 승인한 자료를 사내 질문게시판에 등록합니다. 추후 답변이 달리면 다시 위키 RAG에 반영되어 지식 선순환을 이룹니다."}</script>
 
 
     <script id="archify-i18n-data" type="application/json">{"locale":"ko","messages":{"viewer.kind.frontend":"프런트엔드","viewer.kind.backend":"백엔드","viewer.kind.database":"데이터베이스","viewer.kind.cloud":"클라우드","viewer.kind.security":"보안","viewer.kind.messagebus":"메시지 버스","viewer.kind.external":"외부","viewer.kind.neutral":"중립","viewer.kind.node":"노드","viewer.kind.start":"시작","viewer.kind.active":"활성","viewer.kind.waiting":"대기","viewer.kind.decision":"판단","viewer.kind.success":"성공","viewer.kind.failure":"실패","viewer.toolbar.actions":"다이어그램 동작","viewer.diagnosis.button":"코드 분석","viewer.diagnosis.title":"아키텍처 진단","viewer.diagnosis.local":"Archify에 내장되어 있으며 로컬에서 실행됩니다","viewer.diagnosis.starMapTitle":"방사형 별 지도","viewer.diagnosis.starMap":"방사형 별 지도로 파일과 함수 사이의 의존 관계를 살펴보세요.","viewer.diagnosis.modelTitle":"회전 가능한 3D 모델","viewer.diagnosis.model":"3D 모델을 돌려 모듈이 어떻게 연결되는지 확인하세요.","viewer.diagnosis.countsTitle":"구성 요소별 문제 수","viewer.diagnosis.counts":"이 다이어그램에서 구성 요소별 문제 수, 의존성이 집중된 영역, 순환 의존성, 그리고 그림에 표시되지 않은 의존성을 확인하세요.","viewer.diagnosis.findingsTitle":"소스 코드와 AI 수정","viewer.diagnosis.findings":"각 발견 사항에서 소스 코드를 열고 AI에 수정 작업을 맡길 수 있습니다.","viewer.diagnosis.ask":"AI 어시스턴트에게 이렇게 요청하세요:","viewer.diagnosis.prompt":"Archify로 이 프로젝트의 아키텍처 다이어그램을 만들고 아키텍처 진단을 시작해 줘.","viewer.diagnosis.copy":"요청 복사","viewer.theme.toggle.title":"테마 전환 (T)","viewer.theme.toggle":"색상 테마 전환","viewer.theme.dark":"다크","viewer.theme.light":"라이트","viewer.preset.choose.title":"시각 스타일 선택 (S로 순환)","viewer.preset.choose":"시각 스타일 선택","viewer.preset.style":"스타일","viewer.preset.menu":"시각 스타일","viewer.preset.identity":"시각적 정체성","viewer.preset.cycles":"S로 순환","viewer.preset.classic":"클래식","viewer.preset.classic.short":"클래식","viewer.preset.classic.hint":"안정적인 기술 기본 스타일","viewer.preset.flow":"시그널 플로우","viewer.preset.flow.short":"플로우","viewer.preset.flow.hint":"동적 흐름을 강조하는 프레젠테이션","viewer.preset.blueprint":"블루프린트","viewer.preset.blueprint.hint":"엔지니어링 리뷰용","viewer.preset.editorial":"에디토리얼","viewer.preset.editorial.hint":"발행 및 출시 노트에 적합","viewer.preset.badge.signalFlow":"시그널 플로우","viewer.preset.badge.blueprint":"블루프린트 / 개정 01","viewer.preset.badge.editorial":"에디토리얼 / 현장 노트","viewer.preset.badge.editorialPlate":"ARCHIFY / 도판 04","viewer.preset.current":"현재 시각 스타일: {style}. 시각 스타일 선택","viewer.motion.live":"동적","viewer.motion.still":"정적","viewer.motion.pause":"동작 일시정지","viewer.motion.resume":"동작 재개","viewer.motion.reduced":"동작 최소화 설정으로 인해 동작이 일시정지되었습니다","viewer.motion.hidden":"페이지가 보이지 않는 동안 동작이 일시정지되었습니다","viewer.motion.yielding":"동작 일시정지; 현재 {owner}에 양보 중","viewer.motion.yielding.title":"실시간 미리보기 활성화 · {owner}에 양보 중","viewer.owner.route":"경로 탐색","viewer.owner.lens":"시맨틱 렌즈","viewer.owner.relationship":"관계 미리보기","viewer.owner.intent":"의도 추적","viewer.owner.focus":"시맨틱 포커스","viewer.owner.legend":"범례 미리보기","viewer.owner.reader":"읽는 이의 상호작용","viewer.present.enter":"프레젠테이션 모드 진입","viewer.present.enter.title":"프레젠테이션 모드 (F)","viewer.present.exit":"프레젠테이션 모드 종료","viewer.present.exit.title":"프레젠테이션 모드 종료 (F 또는 Escape)","viewer.present.present":"프레젠테이션","viewer.present.exit.label":"종료","viewer.export.button":"내보내기","viewer.export.button.title":"다이어그램 내보내기 (E)","viewer.export.diagram":"다이어그램 내보내기","viewer.export.menu":"내보내기","viewer.export.subtitle":"가볍고 깔끔한 출력물","viewer.export.share":"공유","viewer.export.shareCard":"공유 카드","viewer.export.routeShareCard":"경로 공유 카드","viewer.export.reachShareCard":"도달범위 공유 카드","viewer.export.copyDiagram":"다이어그램 복사","viewer.export.clipboardPng":"PNG를 클립보드로","viewer.export.raster":"래스터 이미지","viewer.export.image":"이미지","viewer.export.lossless":"무손실 이미지","viewer.export.compact":"압축 이미지","viewer.export.modern":"최신 이미지 포맷","viewer.export.vectorMotion":"벡터 및 동작","viewer.export.vectorMotion.heading":"벡터 및 동작","viewer.export.editable":"편집 가능한 벡터","viewer.export.svg.auto":"SVG · 자동","viewer.export.svg.auto.hint":"호스트 테마에 맞춤","viewer.export.svg.light":"SVG · 라이트","viewer.export.svg.light.hint":"항상 라이트 테마","viewer.export.svg.dark":"SVG · 다크","viewer.export.svg.dark.hint":"항상 다크 테마","viewer.export.motion6s":"6초 동작","viewer.export.unsupported":"이 브라우저에서 지원하지 않습니다","viewer.export.clipboardUnsupported":"이 브라우저는 이미지 클립보드 쓰기를 지원하지 않습니다","viewer.export.clipboardUnsupported.short":"이 브라우저는 이미지 클립보드 쓰기를 지원하지 않습니다.","viewer.export.motionUnavailable":"이 브라우저에서는 동작을 캡처할 수 없습니다","viewer.export.webmUnavailable":"이 브라우저에서는 WebM을 사용할 수 없습니다","viewer.export.failed":"내보내기 실패: {message}","viewer.export.unknownVariant":"알 수 없는 공유 카드 유형: {variant}","viewer.export.routeRequired":"경로 공유 카드를 내보내려면 먼저 경로를 추적하세요","viewer.export.reachRequired":"도달범위 공유 카드를 내보내려면 먼저 편집된 도달범위를 추적하세요","viewer.export.unknown":"알 수 없음","viewer.export.routeFailed":"경로 공유 카드 내보내기 실패: {message}","viewer.export.reachFailed":"도달범위 공유 카드 내보내기 실패: {message}","viewer.export.copyFailed":"복사 실패: {message}","viewer.export.copiedPng":"PNG를 클립보드에 복사했습니다","viewer.export.downloadedRoute":"경로 공유 카드를 다운로드했습니다","viewer.export.downloadedReach":"도달범위 공유 카드를 다운로드했습니다","viewer.export.downloadedWebm":"WebM을 다운로드했습니다","viewer.export.recording":"6초 분량 동작을 녹화 중…","viewer.export.card.routeSummary.one":"경로: {source} → {target} · 방향성 홉 {count}개","viewer.export.card.routeSummary.other":"경로: {source} → {target} · 방향성 홉 {count}개","viewer.export.card.reachSummary":"{origin}에서 시작한 편집된 {direction} · {nodes} · {links} · 최대 {hops}","viewer.export.card.node.one":"노드 {count}개","viewer.export.card.node.other":"노드 {count}개","viewer.export.card.link.one":"연결 {count}개","viewer.export.card.link.other":"연결 {count}개","viewer.export.card.hop.one":"홉 {count}개","viewer.export.card.hop.other":"홉 {count}개","viewer.export.card.routeBadge":"ARCHIFY · 경로 · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} 도달범위","viewer.export.direction.upstream":"업스트림","viewer.export.direction.downstream":"다운스트림","viewer.export.error.canvasUnavailable":"{label}에 캔버스를 사용할 수 없습니다","viewer.export.error.contextUnavailable":"{label}에 2D 캔버스 컨텍스트를 만들 수 없습니다","viewer.export.error.toBlobUnavailable":"{label}에서 canvas.toBlob을 사용할 수 없습니다","viewer.export.error.toBlobNull":"{label}의 canvas.toBlob이 데이터를 반환하지 않았습니다","viewer.export.error.variantsCombined":"공유 카드 유형을 함께 조합할 수 없습니다","viewer.export.error.viewerState":"공유 카드 내보내기가 임시 뷰어 상태를 제거하지 못했습니다","viewer.export.error.routeState":"경로 카드 내보내기가 해석된 경로를 안전하게 보존하지 못했습니다","viewer.export.error.reachState":"도달범위 카드 내보내기가 편집된 도달범위를 안전하게 보존하지 못했습니다","viewer.export.error.webmRequirements":"WebM 동작 내보내기는 추적 애니메이션과 브라우저의 MediaRecorder 지원이 필요합니다","viewer.export.error.mediaRecorder":"MediaRecorder 실패","viewer.export.error.emptyWebm":"MediaRecorder가 빈 WebM을 생성했습니다","viewer.export.error.webmBackground":"WebM 내보내기용 SVG 배경을 불러오지 못했습니다","viewer.guide.title":"이 시스템 살펴보기","viewer.focus.selectedNodes":"선택한 노드 {count}개","viewer.guide.eyebrow":"다이어그램 가이드","viewer.guide.close":"다이어그램 가이드 닫기","viewer.guide.inspecting":"컴파일된 시맨틱 구조 검사 중","viewer.guide.actions":"다이어그램 탐색 동작","viewer.guide.find":"아무 노드나 찾기","viewer.guide.find.hint":"라벨, 역할, 유형, 고정 ID로 검색합니다.","viewer.guide.route":"경로 추적","viewer.guide.route.aria":"방향성 경로 추적","viewer.guide.route.hint":"두 시맨틱 노드가 편집된 방향으로 어떻게 연결되는지 확인합니다.","viewer.guide.map":"전체 시스템 보기","viewer.guide.map.hint":"실시간 뷰포트와 고정 노드가 있는 시맨틱 레이더를 엽니다.","viewer.guide.lens":"시맨틱 유형 비교","viewer.guide.lens.hint":"역할 수를 세고, 트래픽을 표시하고, 직접 편집된 연결을 비교합니다.","viewer.guide.present":"프레젠테이션 모드 진입","viewer.guide.present.hint":"내보내기는 그대로 두고 실시간 다이어그램에 뷰포트 전체를 할애합니다.","viewer.guide.shortcuts":"추가 키보드 단축키","viewer.guide.shortcut.export":"내보내기","viewer.guide.shortcut.theme":"테마","viewer.guide.shortcut.style":"스타일","viewer.guide.shortcut.reset":"초기화","viewer.guide.shortcut.zoomIn":"확대","viewer.guide.shortcut.zoomOut":"축소","viewer.guide.shortcut.close":"닫기","viewer.guide.credit":"Archify가 유용했다면 GitHub에 Star를 남겨 주세요","viewer.guide.star":"Star","viewer.feedback.label":"피드백과 응원","viewer.feedback.tagline":"이해하고, 계획하고, 공유하고 싶은 모든 것을 인터랙티브 시각 자료로 바꿔 보세요.","viewer.feedback.trigger":"피드백","viewer.feedback.issue":"이슈 열기","viewer.feedback.issueHint":"버그 제보 또는 기능 제안","viewer.feedback.email":"이메일 보내기","viewer.feedback.copyEmail":"이메일 주소 복사","viewer.feedback.starPrompt":"Archify가 도움이 되었다면","viewer.feedback.star":"Star 누르기","viewer.feedback.starLabel":"GitHub에서 Archify에 Star 누르기","viewer.feedback.starTitle":"GitHub에서 Archify 응원하기","viewer.feedback.starBody":"눌러 주시는 Star 하나하나가 오픈소스 개발을 이어가는 큰 힘이 됩니다.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"시맨틱 노드 {count}개","viewer.guide.fact.node.other":"시맨틱 노드 {count}개","viewer.guide.fact.relationship.one":"관계 {count}개","viewer.guide.fact.relationship.other":"관계 {count}개","viewer.guide.open":"다이어그램 가이드 열기","viewer.finder.title":"노드 찾기","viewer.finder.close":"노드 찾기 닫기","viewer.finder.placeholder":"라벨 또는 ID로 검색","viewer.finder.search":"다이어그램 노드 검색","viewer.finder.results":"다이어그램 노드","viewer.finder.empty":"일치하는 노드가 없습니다","viewer.finder.result.focus":"{label} 포커스","viewer.finder.result.routeStart":"{label}을(를) 경로 시작점으로 선택","viewer.finder.result.routeTarget":"{label}을(를) 경로 도착점으로 선택, {links}","viewer.finder.status.empty":"일치하는 노드가 없습니다","viewer.finder.status.count.one":"일치하는 노드 {count}개","viewer.finder.status.count.other":"일치하는 노드 {count}개","viewer.finder.noun.nodes":"노드","viewer.finder.link.one":"연결 {count}개","viewer.finder.link.other":"연결 {count}개","viewer.finder.result.focus.one":"{label} 포커스, 관련 연결 {count}개","viewer.finder.result.focus.other":"{label} 포커스, 관련 연결 {count}개","viewer.finder.status.filtered":"{noun} {available}개 중 {visible}개","viewer.finder.status.all":"{noun} {available}개","viewer.passport.eyebrow":"시맨틱 패스포트","viewer.passport.metadata":"노드 메타데이터","viewer.passport.evidence":"검증된 소스 근거","viewer.passport.verified":"검증된 소스","viewer.passport.verificationScope":"고정된 리비전 기준 로컬 Git으로 검증했습니다. 원격 접근 권한은 확인하지 않았습니다.","viewer.passport.payload":"페이로드","viewer.passport.payload.role.request":"요청","viewer.passport.payload.role.response":"응답","viewer.passport.payload.role.flow":"흐름","viewer.passport.payload.diff":"추가 {added} · 삭제 {removed} · 변경 {modified} · 유지 {unchanged}","viewer.passport.payload.unchanged":"변경되지 않은 필드 {count}개","viewer.passport.payload.sample":"예시 페이로드 (읽기 전용)","viewer.passport.payload.after":"변경 후 페이로드 (읽기 전용)","viewer.passport.payload.before":"변경 전 페이로드 (읽기 전용)","viewer.passport.payload.field.added":"추가 {path}: {after}","viewer.passport.payload.field.removed":"삭제 {path}: {before}","viewer.passport.payload.field.modified":"변경 {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"편집된 도달범위","viewer.passport.reach.trace":"편집된 도달가능성 추적","viewer.passport.upstream":"업스트림","viewer.passport.downstream":"다운스트림","viewer.passport.upstream.trace":"업스트림 편집 도달가능성 추적","viewer.passport.downstream.trace":"다운스트림 편집 도달가능성 추적","viewer.passport.close":"시맨틱 패스포트 닫기","viewer.passport.move":"의미 정보 패널 이동. 드래그하거나 화살표 키를 사용하고, Home 키로 초기화하세요.","viewer.passport.copy":"링크 복사","viewer.passport.copy.focus":"포커스된 노드의 링크 복사","viewer.passport.relations":"관계","viewer.passport.relations.show":"연결된 관계 표시","viewer.passport.relations.hide":"연결된 관계 숨기기","viewer.passport.relations.list":"연결된 관계","viewer.passport.copyRelation":"관계 복사","viewer.passport.copyNode":"노드 복사","viewer.passport.copyPinned":"고정된 관계의 링크 복사","viewer.passport.copySource":"소스 노드의 링크 복사","viewer.passport.copy.focused.success":"포커스된 노드 링크를 복사했습니다","viewer.passport.copy.pinned.success":"고정된 관계 링크를 복사했습니다","viewer.passport.copy.focused.failed":"포커스된 노드 링크를 복사할 수 없습니다","viewer.passport.copy.pinned.failed":"고정된 관계 링크를 복사할 수 없습니다","viewer.passport.relationship.none":"연결된 관계가 없습니다","viewer.passport.relationship.count.one":"관계 {count}개","viewer.passport.relationship.count.other":"관계 {count}개","viewer.passport.relationship.show.one":"연결된 관계 {count}개 표시","viewer.passport.relationship.show.other":"연결된 관계 {count}개 표시","viewer.passport.relationship.summary":"출향 {out}개 · 입향 {in}개{loops}","viewer.passport.relationship.loops":" · 자기순환 {count}개","viewer.passport.relationship.explorer":"직접 관계 탐색기","viewer.passport.relationship.help":"방향키로 관계를 탐색하세요. Enter 또는 Space로 상세정보를 고정하고, Escape로 지웁니다.","viewer.passport.relationship.loopsBack":"되돌아옴","viewer.passport.relationship.connectsTo":"연결 대상","viewer.passport.relationship.connectsFrom":"연결 출처","viewer.passport.relationship.pinned":"고정된 관계 · {from} → {to} · {label}","viewer.passport.relationship.inspect":"{total}개 중 {index}번 관계 검사: {from}에서 {to}로, {label}. Enter로 상세정보 확인.","viewer.passport.relationship.group.out":"출향","viewer.passport.relationship.group.in":"입향","viewer.passport.relationship.group.loop":"자기순환","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"출 →","viewer.passport.relationship.direction.in":"← 입","viewer.passport.relationship.direction.loop":"순환","viewer.passport.sourceCount.one":"검증된 소스 참조 {count}개","viewer.passport.sourceCount.other":"검증된 소스 참조 {count}개","viewer.passport.repository.open":"검증된 저장소 리비전 {revision} 열기","viewer.passport.source.open":"리비전 {revision}의 검증된 소스 {path} 열기","viewer.passport.source.openLink":"열기 ↗","viewer.passport.reach.upstream.one":"업스트림 편집 노드 {count}개 추적","viewer.passport.reach.upstream.other":"업스트림 편집 노드 {count}개 추적","viewer.passport.reach.downstream.one":"다운스트림 편집 노드 {count}개 추적","viewer.passport.reach.downstream.other":"다운스트림 편집 노드 {count}개 추적","viewer.passport.reach.noUpstream":"업스트림 편집 노드가 없습니다","viewer.passport.reach.noDownstream":"다운스트림 편집 노드가 없습니다","viewer.passport.reach.status":"{direction} · 노드 {nodes}개 · 연결 {links}개 · 최대 {hops}홉","viewer.route.eyebrow":"경로 탐색","viewer.route.start":"시작 노드 선택","viewer.route.start.find":"시작점 찾기","viewer.route.start.find.aria":"경로 시작점 찾기","viewer.route.copy":"링크 복사","viewer.route.copy.aria":"추적된 경로의 링크 복사","viewer.route.clear":"지우기","viewer.route.clear.aria":"경로 탐색 지우기","viewer.route.traced":"추적된 경로","viewer.route.pickTwo":"다이어그램에서 시맨틱 노드 두 개를 선택하세요","viewer.route.pickOne":"다이어그램에서 시맨틱 노드 하나를 선택하세요","viewer.route.controls":"경로 이동 제어","viewer.route.previous":"이전 경로 위치","viewer.route.play":"경로 이동 재생","viewer.route.pause":"경로 이동 일시정지","viewer.route.replay":"경로 이동 다시 재생","viewer.route.next":"다음 경로 위치","viewer.route.journey":"이동 경로","viewer.route.pause.label":"일시정지","viewer.route.replay.label":"다시 재생","viewer.route.overview":"개요","viewer.route.overview.aria":"전체 경로 개요 표시","viewer.route.instructions":"출발지를 먼저 선택한 뒤 도착지를 선택하세요. 방향이 중요합니다.","viewer.route.destination":"{label}에서 출발할 도착지 선택","viewer.route.destination.find":"도착지 찾기","viewer.route.destination.find.aria":"도달 가능한 경로 도착지 찾기","viewer.route.differentDestination":"다른 도착지 선택","viewer.route.distinct":"경로에는 서로 다른 시맨틱 노드 두 개가 필요합니다.","viewer.route.unreachable":"{label}(으)로 가는 방향성 경로가 없습니다","viewer.route.unreachable.detail":"{source}에서 {target}에 도달할 수 없습니다. 강조 표시된 도착지를 선택하세요.","viewer.route.start.instructions":"출발지를 선택하세요. 다음 단계에서는 방향성으로 도달 가능한 도착지만 표시됩니다.","viewer.route.copy.success":"추적된 경로 링크를 복사했습니다","viewer.route.copy.failed":"경로 링크를 복사할 수 없습니다","viewer.route.position":"경로 위치 {total}개 중 {index}번: {label}","viewer.route.step":"{total}단계 중 {index}단계 · {phase} · {label}","viewer.route.motionRequired":"자동 이동에는 동적 모드가 필요합니다","viewer.route.trigger.clear":"추적된 경로 지우기","viewer.route.overview.status":"{nodes} · {hops} · 최단 편집 경로","viewer.route.overview.node.one":"노드 {count}개","viewer.route.overview.node.other":"노드 {count}개","viewer.route.overview.hop.one":"방향성 홉 {count}개","viewer.route.overview.hop.other":"방향성 홉 {count}개","viewer.route.phase.playing":"재생 중","viewer.route.phase.complete":"완료됨","viewer.route.phase.inspecting":"검사 중","viewer.route.destination.count.one":"방향성 도착지 {count}개 사용 가능. 강조 표시된 노드를 선택하세요.","viewer.route.destination.count.other":"방향성 도착지 {count}개 사용 가능. 강조 표시된 노드를 선택하세요.","viewer.route.noOutgoing":"여기서 시작하는 출향 경로가 없습니다. 지우고 다른 출발지를 선택하세요.","viewer.route.result.title":"{source}에서 {target}까지","viewer.route.finder.source.title":"경로 시작점 선택","viewer.route.finder.source.placeholder":"경로 출발지 검색","viewer.route.finder.source.empty":"일치하는 경로 출발지가 없습니다","viewer.route.finder.source.results":"경로를 시작할 수 있는 노드","viewer.route.finder.source.noun":"경로 출발지","viewer.route.finder.source.badge":"시작","viewer.route.finder.target.title":"{label}에서 출발할 도착지","viewer.route.finder.target.placeholder":"도달 가능한 도착지 검색","viewer.route.finder.target.empty":"일치하는 도달 가능한 도착지가 없습니다","viewer.route.finder.target.results":"도달 가능한 경로 도착지","viewer.route.finder.target.noun":"도달 가능한 도착지","viewer.route.hop.one":"홉 {count}개","viewer.route.hop.other":"홉 {count}개","viewer.lens.eyebrow":"시맨틱 렌즈","viewer.lens.title":"시스템 역할 비교","viewer.lens.close":"시맨틱 렌즈 닫기","viewer.lens.instruction":"시맨틱 유형을 최대 두 개까지 선택하세요. 하나를 선택하면 실제 트래픽을 표시하고, 두 개를 선택하면 직접 편집된 관계만 비교합니다.","viewer.lens.kinds":"시맨틱 유형","viewer.lens.choose":"유형을 선택해 해당 노드와 연결된 관계를 확인하세요.","viewer.lens.copy":"시맨틱 렌즈 링크 복사","viewer.lens.clear":"시맨틱 렌즈 지우기","viewer.lens.open":"시맨틱 렌즈 열기","viewer.lens.openActive":"활성 시맨틱 렌즈 열기","viewer.lens.legend":"시맨틱 범례","viewer.lens.legend.inspect.one":"{label} 검사, 노드 {count}개","viewer.lens.legend.inspect.other":"{label} 검사, 노드 {count}개","viewer.lens.kind.count.one":"{label}, 노드 {count}개","viewer.lens.kind.count.other":"{label}, 노드 {count}개","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · 직접 관계 {count}개","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · 직접 관계 {count}개","viewer.lens.single":"{nodes} · {relationships} · 연결된 주변 노드는 계속 표시됩니다","viewer.lens.node.one":"{label} 노드 {count}개","viewer.lens.node.other":"{label} 노드 {count}개","viewer.lens.relationship.one":"연결된 관계 {count}개","viewer.lens.relationship.other":"연결된 관계 {count}개","viewer.radar.title":"시맨틱 레이더","viewer.radar.building":"개요 구성 중","viewer.radar.openFull":"전체 시맨틱 레이더 열기","viewer.radar.open":"레이더 열기","viewer.radar.close":"시맨틱 레이더 닫기","viewer.radar.surface":"다이어그램 개요입니다. 노드를 클릭해 포커스하거나 방향키로 이동하세요.","viewer.radar.click":"노드 클릭","viewer.radar.drag":"드래그로 이동","viewer.radar.space":"시맨틱 레이더를 표시하려면 지도 공간이 더 필요합니다.","viewer.radar.nodes":"시맨틱 다이어그램 레이더 노드","viewer.radar.focus":"시맨틱 레이더에서 {label} 포커스","viewer.radar.status":"노드 {count}개 · {viewport}","viewer.radar.fullMap":"노드 {count}개 · 전체 지도","viewer.radar.compacted":"시맨틱 패스포트나 지도 컨트롤을 가리지 않도록 레이더를 축소했습니다.","viewer.radar.cancelWaiting":"지도 공간 확보를 기다리는 시맨틱 레이더 취소","viewer.radar.needsSpace":"시맨틱 레이더를 표시하려면 지도 공간이 더 필요합니다","viewer.radar.viewport.full":"전체 지도","viewer.radar.viewport.width":"너비 {percent}%","viewer.radar.viewport.scale":"뷰포트 {percent}%","viewer.nav.controls":"다이어그램 보기 제어","viewer.nav.route":"방향성 경로 추적","viewer.nav.route.title":"경로 추적 (R)","viewer.nav.route.short":"경로","viewer.nav.radar":"시맨틱 레이더 열기","viewer.nav.radar.title":"시맨틱 레이더 (M)","viewer.nav.radar.short":"지도","viewer.nav.lens":"시맨틱 렌즈 열기","viewer.nav.lens.title":"시맨틱 렌즈 (L)","viewer.nav.lens.short":"렌즈","viewer.nav.find":"노드 찾기","viewer.nav.find.title":"노드 찾기 (/)","viewer.outline.title":"노드 목록","viewer.rail.show":"설명 및 목록","viewer.rail.controls":"측면 패널","viewer.rail.collapse":"측면 패널 접기","viewer.rail.bottom":"패널을 다이어그램 아래로 이동","viewer.rail.right":"패널을 다이어그램 옆으로 이동","viewer.nav.guide":"다이어그램 가이드 열기","viewer.nav.guide.title":"다이어그램 가이드 (?)","viewer.nav.zoomOut":"축소","viewer.nav.zoomOut.title":"축소 (-)","viewer.nav.reset":"다이어그램 보기 초기화","viewer.nav.reset.title":"보기 초기화 (0)","viewer.nav.read":"읽기","viewer.nav.zoomIn":"확대","viewer.nav.zoomIn.title":"확대 (+)","viewer.nav.camera":"{hint}. 다이어그램 보기 초기화","viewer.nav.camera.title":"{semantic}{hint} · 보기 초기화 (0)","viewer.nav.camera.semantic":"시맨틱 카메라 활성 · ","viewer.nav.level.map":"개요","viewer.nav.level.read":"읽기","viewer.nav.level.full":"전체","viewer.nav.level.auto":"자동","viewer.nav.detail.map":"확대하면 관계 라벨과 노드 컨텍스트가 표시됩니다","viewer.nav.detail.read":"다시 확대하면 태그와 주석이 표시됩니다","viewer.nav.detail.full":"다이어그램 전체 상세정보","viewer.intent.summary":"{label}. 출향 {out}개, 입향 {in}개{loops}. 연결 총 {total}개. Enter로 상세정보 확인.","viewer.intent.loops":", 자기순환 {count}개","viewer.common.copied":"복사됨","viewer.common.copyFailed":"복사 실패","viewer.common.copyLink":"링크 복사","viewer.common.clear":"지우기","viewer.common.close":"닫기","viewer.passport.explain":"설명","viewer.passport.explain.show":"이 노드의 설명 보기","viewer.passport.explanation":"설명","viewer.passport.explanation.back":"{label} 설명. 활성화하면 패스포트로 돌아갑니다","viewer.passport.explanation.backLink":"패스포트로 돌아가기","viewer.passport.drilldowns":"하위 다이어그램","viewer.passport.drilldowns.list":"하위 다이어그램 열기","viewer.passport.drilldowns.hint":"Ctrl+클릭 또는 두 번 클릭하면 첫 항목이 열립니다","viewer.passport.drilldowns.open":"{label} 열기","viewer.passport.back":"상위 다이어그램으로 돌아가기","viewer.passport.back.aria":"상위 다이어그램으로 돌아가기","viewer.nav.back":"뒤로","viewer.nav.back.title":"상위 다이어그램으로 돌아가기"}}</script>
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / 도판 04">
-      <svg viewBox="0 0 923 832" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="ko" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="">
-        <title id="archify-diagram-title">GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v2)</title>
+      <svg viewBox="0 0 935 966" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="ko" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="">
+        <title id="archify-diagram-title">GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v3)</title>
         <desc id="archify-diagram-description">Archify로 생성한 워크플로우 다이어그램입니다.</desc>
         <!-- Definitions -->
         <defs>
@@ -6267,327 +6267,351 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Swimlanes -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="867" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="879" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / 사용자 &amp; 채팅 UI</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="867" height="114" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="879" height="114" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / 메인 StateGraph (오케스트레이터)</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="312" width="867" height="114" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="334" class="t-muted" font-size="10" font-weight="600">03 / 서브에이전트 1 · 시각화</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="312" width="879" height="114" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-2-exception" x="46" y="318" width="867" height="102" rx="8" class="c-security-group" stroke-width="1"/>
+        <text x="54" y="334" class="t-security" font-size="10" font-weight="600">EX / 일자 검증 예외 (Fail-fast)</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="446" width="867" height="114" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="468" class="t-muted" font-size="10" font-weight="600">04 / 서브에이전트 2 · 에러 분석</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="446" width="879" height="114" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="468" class="t-muted" font-size="10" font-weight="600">04 / 서브에이전트 1 · 시각화</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-4" x="40" y="580" width="867" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="602" class="t-muted" font-size="10" font-weight="600">05 / MCP · 레이아웃 API · 위키 RAG · 게시판</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-4" x="40" y="580" width="879" height="114" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="602" class="t-muted" font-size="10" font-weight="600">05 / 서브에이전트 2 · 에러 분석</text>
+
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-5" x="40" y="714" width="879" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="736" class="t-muted" font-size="10" font-weight="600">06 / MCP · 레이아웃 API · 위키 RAG · 게시판</text>
 
         <!-- Phase headers -->
-        <path d="M 56 35 H 295.2" class="a-default phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
-        <rect x="105.6" y="27" width="140" height="16" rx="8" class="c-mask phase-chip"/>
-        <text x="175.6" y="38.5" class="t-muted" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">1. 33자 브로드캐스트 수집</text>
-        <path d="M 377.6 35 H 577.6" class="a-emphasis phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
-        <rect x="400.40000000000003" y="27" width="154.4" height="16" rx="8" class="c-mask phase-chip"/>
-        <text x="477.6" y="38.5" class="t-backend" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">2. 개별부 정규화 &amp; 병렬 분석</text>
-        <path d="M 636.8 35 H 866" class="a-security phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
-        <rect x="667" y="27" width="168.79999999999998" height="16" rx="8" class="c-mask phase-chip"/>
-        <text x="751.4" y="38.5" class="t-security" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">3. 통합 HTML · 대화 · HITL 게시</text>
+        <path d="M 62 35 H 307.2" class="a-default phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+        <rect x="97.8" y="27" width="173.6" height="16" rx="8" class="c-mask phase-chip"/>
+        <text x="184.6" y="38.5" class="t-muted" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">1. 일자 검증 &amp; 33자 브로드캐스트</text>
+        <path d="M 389.6 35 H 589.6" class="a-emphasis phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+        <rect x="412.40000000000003" y="27" width="154.4" height="16" rx="8" class="c-mask phase-chip"/>
+        <text x="489.6" y="38.5" class="t-backend" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">2. 개별부 정규화 &amp; 병렬 분석</text>
+        <path d="M 648.8 35 H 878" class="a-security phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+        <rect x="679" y="27" width="168.79999999999998" height="16" rx="8" class="c-mask phase-chip"/>
+        <text x="763.4" y="38.5" class="t-security" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">3. 통합 HTML · 대화 · HITL 게시</text>
 
         <!-- Workflow groups -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-0" x="778" y="216" width="120.79999999999995" height="72" rx="9" class="c-security-group" stroke-width="1"/>
-        <text x="788" y="214" class="t-security" font-size="7" font-weight="600">미해결 시 자료선택</text>
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-1" x="487.6" y="350" width="117.19999999999993" height="72" rx="9" class="c-lane" stroke-width="1"/>
-        <text x="497.6" y="348" class="t-backend" font-size="7" font-weight="600">병렬 서브그래프 1</text>
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-2" x="479.6" y="484" width="125.19999999999993" height="72" rx="9" class="c-security-group" stroke-width="1"/>
-        <text x="489.6" y="482" class="t-security" font-size="7" font-weight="600">병렬 서브그래프 2</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-0" x="790" y="216" width="120.79999999999995" height="72" rx="9" class="c-security-group" stroke-width="1"/>
+        <text x="800" y="214" class="t-security" font-size="7" font-weight="600">미해결 시 자료선택</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-1" x="50" y="350" width="115.19999999999999" height="72" rx="9" class="c-security-group" stroke-width="1"/>
+        <text x="60" y="348" class="t-security" font-size="7" font-weight="600">당일 외 즉시 차단</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-2" x="499.6" y="484" width="117.19999999999993" height="72" rx="9" class="c-lane" stroke-width="1"/>
+        <text x="509.6" y="482" class="t-backend" font-size="7" font-weight="600">병렬 서브그래프 1</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-3" x="491.6" y="618" width="125.19999999999993" height="72" rx="9" class="c-security-group" stroke-width="1"/>
+        <text x="501.6" y="616" class="t-security" font-size="7" font-weight="600">병렬 서브그래프 2</text>
 
         <!-- Edge paths -->
-        <path data-edge-from="collect_node" data-edge-to="mcp_fleet" data-edge-label="브로드캐스트" data-edge-key="0" data-edge-id="e_collect_mcp" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="313.2,260;329.2,260;329.2,702;257.2,702;257.2,682" d="M 313.2 260 L 321.2 260 Q 329.2 260 329.2 268 L 329.2 694 Q 329.2 702 321.2 702 L 265.2 702 Q 257.2 702 257.2 694 L 257.2 682" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="collect_node" data-edge-to="normalize_node" data-edge-label="raw_logs" data-edge-key="1" data-edge-id="e_collect_norm" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="313.2,253;369.6,253" d="M 313.2 253 L 369.6 253" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="err_agent" data-edge-to="merge_qa" data-edge-label="에러 분석" data-edge-key="2" data-edge-id="e_err_merge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="595.6,521;667.8,521;667.8,287" d="M 595.6 521 L 659.8 521 Q 667.8 521 667.8 513 L 667.8 287" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="err_agent" data-edge-to="wiki_rag" data-edge-label="RAG 검색" data-edge-key="3" data-edge-id="e_err_wiki" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="539.6,555;539.6,614" d="M 539.6 555 L 539.6 614" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="hitl_gate" data-edge-to="qna_board" data-edge-label="승인 게시" data-edge-key="4" data-edge-id="e_hitl_board" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="828,287;828,614" d="M 828 287 L 828 614" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="hitl_gate" data-edge-to="checkpointer" data-edge-label="중단점 저장" data-edge-key="5" data-edge-id="e_merge_ckpt" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="804,287;804,303;762.4,303;762.4,648;720.8,648" d="M 804 287 L 804 295 Q 804 303 796 303 L 770.4 303 Q 762.4 303 762.4 311 L 762.4 640 Q 762.4 648 754.4 648 L 720.8 648" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="merge_qa" data-edge-to="html_reply" data-edge-label="응답" data-edge-key="6" data-edge-id="e_merge_reply" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="674.8,219;674.8,146" d="M 674.8 219 L 674.8 146" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="normalize_node" data-edge-to="err_agent" data-edge-label="병렬 2" data-edge-key="7" data-edge-id="e_norm_err" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="439.6,287;439.6,369;467.6,369;467.6,521;483.6,521" d="M 439.6 287 L 439.6 361 Q 439.6 369 447.6 369 L 459.6 369 Q 467.6 369 467.6 377 L 467.6 513 Q 467.6 521 475.6 521 L 483.6 521" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="normalize_node" data-edge-to="layout_api" data-edge-label="FLAT 조회" data-edge-key="8" data-edge-id="e_norm_layout" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="415.6,287;415.6,614" d="M 415.6 287 L 415.6 614" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="normalize_node" data-edge-to="viz_agent" data-edge-label="병렬 1" data-edge-key="9" data-edge-id="e_norm_viz" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="415.6,219;415.6,203;489.6,203;489.6,437;539.6,437;539.6,421" d="M 415.6 219 L 415.6 211 Q 415.6 203 423.6 203 L 481.6 203 Q 489.6 203 489.6 211 L 489.6 429 Q 489.6 437 497.6 437 L 531.6 437 Q 539.6 437 539.6 429 L 539.6 421" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="merge_qa" data-edge-to="hitl_gate" data-edge-label="미해결 시" data-edge-key="10" data-edge-id="e_qa_hitl" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="720.8,253;782,253" d="M 720.8 253 L 782 253" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="intake_router" data-edge-to="collect_node" data-edge-label="신규 33자" data-edge-key="11" data-edge-id="e_router_collect" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="140,253;201.2,253" d="M 140 253 L 201.2 253" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="intake_router" data-edge-to="merge_qa" data-edge-label="후속 질문" data-edge-key="12" data-edge-id="e_router_qa" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="48,253;32,253;32,174;650.8,174;650.8,219" d="M 48 253 L 40 253 Q 32 253 32 245 L 32 182 Q 32 174 40 174 L 642.8 174 Q 650.8 174 650.8 182 L 650.8 219" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="user" data-edge-to="intake_router" data-edge-key="13" data-edge-id="e_user_router" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="48,120;20,120;20,303;94,303;94,287" d="M 48 120 L 28 120 Q 20 120 20 128 L 20 295 Q 20 303 28 303 L 86 303 Q 94 303 94 295 L 94 287" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="viz_agent" data-edge-to="merge_qa" data-edge-label="흐름도" data-edge-key="14" data-edge-id="e_viz_merge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="587.6,387;650.8,387;650.8,287" d="M 587.6 387 L 642.8 387 Q 650.8 387 650.8 379 L 650.8 287" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="collect_node" data-edge-to="mcp_fleet" data-edge-label="브로드캐스트" data-edge-key="0" data-edge-id="e_collect_mcp" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="325.2,260;344.2,260;344.2,782;315.2,782" d="M 325.2 260 L 336.2 260 Q 344.2 260 344.2 268 L 344.2 774 Q 344.2 782 336.2 782 L 315.2 782" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="collect_node" data-edge-to="normalize_node" data-edge-label="raw_logs" data-edge-key="1" data-edge-id="e_collect_norm" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="325.2,253;381.6,253" d="M 325.2 253 L 381.6 253" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="err_agent" data-edge-to="merge_qa" data-edge-label="에러 분석" data-edge-key="2" data-edge-id="e_err_merge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="607.6,655;679.8,655;679.8,287" d="M 607.6 655 L 671.8 655 Q 679.8 655 679.8 647 L 679.8 287" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="err_agent" data-edge-to="wiki_rag" data-edge-label="RAG 검색" data-edge-key="3" data-edge-id="e_err_wiki" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="551.6,689;551.6,748" d="M 551.6 689 L 551.6 748" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="hitl_gate" data-edge-to="qna_board" data-edge-label="승인 게시" data-edge-key="4" data-edge-id="e_hitl_board" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="840,287;840,748" d="M 840 287 L 840 748" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="hitl_gate" data-edge-to="checkpointer" data-edge-label="중단점 저장" data-edge-key="5" data-edge-id="e_merge_ckpt" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="794,260;775.4,260;775.4,782;732.8,782" d="M 794 260 L 783.4 260 Q 775.4 260 775.4 268 L 775.4 774 Q 775.4 782 767.4 782 L 732.8 782" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="merge_qa" data-edge-to="html_reply" data-edge-label="응답" data-edge-key="6" data-edge-id="e_merge_reply" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="686.8,219;686.8,146" d="M 686.8 219 L 686.8 146" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="normalize_node" data-edge-to="err_agent" data-edge-label="병렬 2" data-edge-key="7" data-edge-id="e_norm_err" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="451.6,287;451.6,436;479.6,436;479.6,655;495.6,655" d="M 451.6 287 L 451.6 428 Q 451.6 436 459.6 436 L 471.6 436 Q 479.6 436 479.6 444 L 479.6 647 Q 479.6 655 487.6 655 L 495.6 655" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="normalize_node" data-edge-to="layout_api" data-edge-label="FLAT 조회" data-edge-key="8" data-edge-id="e_norm_layout" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="427.6,287;427.6,748" d="M 427.6 287 L 427.6 748" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="normalize_node" data-edge-to="viz_agent" data-edge-label="병렬 1" data-edge-key="9" data-edge-id="e_norm_viz" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="427.6,219;427.6,203;501.6,203;501.6,571;551.6,571;551.6,555" d="M 427.6 219 L 427.6 211 Q 427.6 203 435.6 203 L 493.6 203 Q 501.6 203 501.6 211 L 501.6 563 Q 501.6 571 509.6 571 L 543.6 571 Q 551.6 571 551.6 563 L 551.6 555" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="merge_qa" data-edge-to="hitl_gate" data-edge-label="미해결 시" data-edge-key="10" data-edge-id="e_qa_hitl" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="732.8,253;794,253" d="M 732.8 253 L 794 253" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="intake_router" data-edge-to="collect_node" data-edge-label="오늘 33자" data-edge-key="11" data-edge-id="e_router_collect" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="152,253;213.2,253" d="M 152 253 L 213.2 253" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="intake_router" data-edge-to="invalid_date_node" data-edge-label="오늘 아님" data-edge-key="12" data-edge-id="e_router_invalid" data-composition-routing="workflow-v2-auto" data-edge-role="error" data-composition-points="100,287;100,314;38,314;38,387;54,387" d="M 100 287 L 100 306 Q 100 314 92 314 L 46 314 Q 38 314 38 322 L 38 379 Q 38 387 46 387 L 54 387" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="intake_router" data-edge-to="merge_qa" data-edge-label="후속 질문" data-edge-key="13" data-edge-id="e_router_qa" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="48,253;32,253;32,174;662.8,174;662.8,219" d="M 48 253 L 40 253 Q 32 253 32 245 L 32 182 Q 32 174 40 174 L 654.8 174 Q 662.8 174 662.8 182 L 662.8 219" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="user" data-edge-to="intake_router" data-edge-key="14" data-edge-id="e_user_router" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="54,120;20,120;20,263;48,263" d="M 54 120 L 28 120 Q 20 120 20 128 L 20 255 Q 20 263 28 263 L 48 263" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="viz_agent" data-edge-to="merge_qa" data-edge-label="흐름도" data-edge-key="15" data-edge-id="e_viz_merge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="599.6,521;662.8,521;662.8,287" d="M 599.6 521 L 654.8 521 Q 662.8 521 662.8 513 L 662.8 287" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
 
         <!-- Nodes -->
-        <g id="node-user" data-node-id="user" data-node-label="사용자 입력" tabindex="0" role="button" aria-label="사용자 입력 포커스, GUID 36자 / 질문, 사용자 &amp; 채팅 UI › 1. 33자 브로드캐스트 수집" aria-pressed="false" data-node-kind="external" data-node-sublabel="GUID 36자 / 질문" data-node-context="사용자 &amp; 채팅 UI › 1. 33자 브로드캐스트 수집">
-          <title>사용자 입력 · GUID 36자 / 질문 · 사용자 &amp; 채팅 UI › 1. 33자 브로드캐스트 수집</title>
-          <rect x="48" y="94" width="92" height="52" rx="8" class="c-mask"/>
-          <rect x="48" y="94" width="92" height="52" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(54 100) scale(0.6875)">
+        <g id="node-user" data-node-id="user" data-node-label="사용자 입력" tabindex="0" role="button" aria-label="사용자 입력 포커스, GUID 36자 / 질문, 사용자 &amp; 채팅 UI › 1. 일자 검증 &amp; 33자 브로드캐스트" aria-pressed="false" data-node-kind="external" data-node-sublabel="GUID 36자 / 질문" data-node-context="사용자 &amp; 채팅 UI › 1. 일자 검증 &amp; 33자 브로드캐스트">
+          <title>사용자 입력 · GUID 36자 / 질문 · 사용자 &amp; 채팅 UI › 1. 일자 검증 &amp; 33자 브로드캐스트</title>
+          <rect x="54" y="94" width="92" height="52" rx="8" class="c-mask"/>
+          <rect x="54" y="94" width="92" height="52" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(60 100) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="94" y="126.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">사용자 입력</text>
-          <text data-detail="context" x="94" y="141.1" class="t-muted" font-size="8" text-anchor="middle">GUID 36자 / 질문</text>
+          <text data-node-label="" data-detail-anchor="" x="100" y="126.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">사용자 입력</text>
+          <text data-detail="context" x="100" y="141.1" class="t-muted" font-size="8" text-anchor="middle">GUID 36자 / 질문</text>
         </g>
 
         <g id="node-html_reply" data-node-id="html_reply" data-node-label="통합 HTML·답변" tabindex="0" role="button" aria-label="통합 HTML·답변 포커스, 흐름·분석·채팅, 사용자 &amp; 채팅 UI › 3. 통합 HTML · 대화 · HITL 게시" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="흐름·분석·채팅" data-node-context="사용자 &amp; 채팅 UI › 3. 통합 HTML · 대화 · HITL 게시">
           <title>통합 HTML·답변 · 흐름·분석·채팅 · 사용자 &amp; 채팅 UI › 3. 통합 HTML · 대화 · HITL 게시</title>
-          <rect x="628.8" y="94" width="92" height="52" rx="8" class="c-mask"/>
-          <rect x="628.8" y="94" width="92" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(634.8 100) scale(0.6875)">
+          <rect x="640.8" y="94" width="92" height="52" rx="8" class="c-mask"/>
+          <rect x="640.8" y="94" width="92" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(646.8 100) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="674.8" y="125" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">통합 HTML·답변</text>
-          <text data-detail="context" x="674.8" y="139.6" class="t-muted" font-size="8" text-anchor="middle">흐름·분석·채팅</text>
+          <text data-node-label="" data-detail-anchor="" x="686.8" y="125" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">통합 HTML·답변</text>
+          <text data-detail="context" x="686.8" y="139.6" class="t-muted" font-size="8" text-anchor="middle">흐름·분석·채팅</text>
         </g>
 
-        <g id="node-intake_router" data-node-id="intake_router" data-node-label="진입 라우터" tabindex="0" role="button" aria-label="진입 라우터 포커스, 33자 추출 · 분기, 메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집" aria-pressed="false" data-node-kind="backend" data-node-sublabel="33자 추출 · 분기" data-node-tag="Conditional" data-node-context="메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집">
-          <title>진입 라우터 · 33자 추출 · 분기 · 메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집 · Conditional</title>
-          <rect x="48" y="219" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="48" y="219" width="92" height="68" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+        <g id="node-intake_router" data-node-id="intake_router" data-node-label="진입·일자 라우터" tabindex="0" role="button" aria-label="진입·일자 라우터 포커스, guid[6:14]==오늘, 메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트" aria-pressed="false" data-node-kind="backend" data-node-sublabel="guid[6:14]==오늘" data-node-tag="Conditional" data-node-context="메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트">
+          <title>진입·일자 라우터 · guid[6:14]==오늘 · 메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트 · Conditional</title>
+          <rect x="48" y="219" width="104" height="68" rx="8" class="c-mask"/>
+          <rect x="48" y="219" width="104" height="68" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(54 225) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="94" y="251.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">진입 라우터</text>
-          <text data-detail="context" x="94" y="266.1" class="t-muted" font-size="8" text-anchor="middle">33자 추출 · 분기</text>
-        <text data-detail="fine" x="94" y="278.9" class="t-backend" font-size="7" text-anchor="middle">Conditional</text>
+          <text data-node-label="" data-detail-anchor="" x="100" y="250" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">진입·일자 라우터</text>
+          <text data-detail="context" x="100" y="264.6" class="t-muted" font-size="8" text-anchor="middle">guid[6:14]==오늘</text>
+        <text data-detail="fine" x="100" y="277.4" class="t-backend" font-size="7" text-anchor="middle">Conditional</text>
         </g>
 
-        <g id="node-collect_node" data-node-id="collect_node" data-node-label="브로드캐스트 수집" tabindex="0" role="button" aria-label="브로드캐스트 수집 포커스, 전체 MCP Fan-out, 메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집" aria-pressed="false" data-node-kind="backend" data-node-sublabel="전체 MCP Fan-out" data-node-tag="Send + add" data-node-context="메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집">
-          <title>브로드캐스트 수집 · 전체 MCP Fan-out · 메인 StateGraph (오케스트레이터) › 1. 33자 브로드캐스트 수집 · Send + add</title>
-          <rect x="201.2" y="219" width="112" height="68" rx="8" class="c-mask"/>
-          <rect x="201.2" y="219" width="112" height="68" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(207.2 225) scale(0.6875)">
+        <g id="node-collect_node" data-node-id="collect_node" data-node-label="브로드캐스트 수집" tabindex="0" role="button" aria-label="브로드캐스트 수집 포커스, 전체 MCP Fan-out, 메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트" aria-pressed="false" data-node-kind="backend" data-node-sublabel="전체 MCP Fan-out" data-node-tag="Send + add" data-node-context="메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트">
+          <title>브로드캐스트 수집 · 전체 MCP Fan-out · 메인 StateGraph (오케스트레이터) › 1. 일자 검증 &amp; 33자 브로드캐스트 · Send + add</title>
+          <rect x="213.2" y="219" width="112" height="68" rx="8" class="c-mask"/>
+          <rect x="213.2" y="219" width="112" height="68" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(219.2 225) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="257.2" y="250.2" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">브로드캐스트 수집</text>
-          <text data-detail="context" x="257.2" y="264.9" class="t-muted" font-size="8" text-anchor="middle">전체 MCP Fan-out</text>
-        <text data-detail="fine" x="257.2" y="277.7" class="t-backend" font-size="7" text-anchor="middle">Send + add</text>
+          <text data-node-label="" data-detail-anchor="" x="269.2" y="250.2" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">브로드캐스트 수집</text>
+          <text data-detail="context" x="269.2" y="264.9" class="t-muted" font-size="8" text-anchor="middle">전체 MCP Fan-out</text>
+        <text data-detail="fine" x="269.2" y="277.7" class="t-backend" font-size="7" text-anchor="middle">Send + add</text>
         </g>
 
         <g id="node-normalize_node" data-node-id="normalize_node" data-node-label="파싱·정렬" tabindex="0" role="button" aria-label="파싱·정렬 포커스, FLAT/XML→JSON, 메인 StateGraph (오케스트레이터) › 2. 개별부 정규화 &amp; 병렬 분석" aria-pressed="false" data-node-kind="backend" data-node-sublabel="FLAT/XML→JSON" data-node-tag="코드 노드" data-node-context="메인 StateGraph (오케스트레이터) › 2. 개별부 정규화 &amp; 병렬 분석">
           <title>파싱·정렬 · FLAT/XML→JSON · 메인 StateGraph (오케스트레이터) › 2. 개별부 정규화 &amp; 병렬 분석 · 코드 노드</title>
-          <rect x="369.6" y="219" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="369.6" y="219" width="92" height="68" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(375.6 225) scale(0.6875)">
+          <rect x="381.6" y="219" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="381.6" y="219" width="92" height="68" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(387.6 225) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="418.3" y="240" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">파싱·정렬</text>
-          <text data-detail="context" x="415.6" y="257" class="t-muted" font-size="8" text-anchor="middle">FLAT/XML→JSON</text>
-        <text data-detail="fine" x="415.6" y="275" class="t-backend" font-size="7" text-anchor="middle">코드 노드</text>
+          <text data-node-label="" data-detail-anchor="" x="430.3" y="240" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">파싱·정렬</text>
+          <text data-detail="context" x="427.6" y="257" class="t-muted" font-size="8" text-anchor="middle">FLAT/XML→JSON</text>
+        <text data-detail="fine" x="427.6" y="275" class="t-backend" font-size="7" text-anchor="middle">코드 노드</text>
         </g>
 
         <g id="node-merge_qa" data-node-id="merge_qa" data-node-label="HTML 통합·Q&amp;A" tabindex="0" role="button" aria-label="HTML 통합·Q&amp;A 포커스, Fan-in · 대화, 메인 StateGraph (오케스트레이터) › 3. 통합 HTML · 대화 · HITL 게시" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Fan-in · 대화" data-node-tag="add_messages" data-node-context="메인 StateGraph (오케스트레이터) › 3. 통합 HTML · 대화 · HITL 게시">
           <title>HTML 통합·Q&amp;A · Fan-in · 대화 · 메인 StateGraph (오케스트레이터) › 3. 통합 HTML · 대화 · HITL 게시 · add_messages</title>
-          <rect x="628.8" y="219" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="628.8" y="219" width="92" height="68" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(634.8 225) scale(0.6875)">
+          <rect x="640.8" y="219" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="640.8" y="219" width="92" height="68" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(646.8 225) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="674.8" y="250.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">HTML 통합·Q&amp;A</text>
-          <text data-detail="context" x="674.8" y="265.8" class="t-muted" font-size="8" text-anchor="middle">Fan-in · 대화</text>
-        <text data-detail="fine" x="674.8" y="278.6" class="t-backend" font-size="7" text-anchor="middle">add_messages</text>
+          <text data-node-label="" data-detail-anchor="" x="686.8" y="250.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">HTML 통합·Q&amp;A</text>
+          <text data-detail="context" x="686.8" y="265.8" class="t-muted" font-size="8" text-anchor="middle">Fan-in · 대화</text>
+        <text data-detail="fine" x="686.8" y="278.6" class="t-backend" font-size="7" text-anchor="middle">add_messages</text>
         </g>
 
         <g id="node-hitl_gate" data-node-id="hitl_gate" data-node-label="HITL 자료승인" tabindex="0" role="button" aria-label="HITL 자료승인 포커스, 게시항목 확인, 메인 StateGraph (오케스트레이터) › 미해결 시 자료선택 › 3. 통합 HTML · 대화 · HITL 게시" aria-pressed="false" data-node-kind="security" data-node-sublabel="게시항목 확인" data-node-tag="interrupt()" data-node-context="메인 StateGraph (오케스트레이터) › 미해결 시 자료선택 › 3. 통합 HTML · 대화 · HITL 게시">
           <title>HITL 자료승인 · 게시항목 확인 · 메인 StateGraph (오케스트레이터) › 미해결 시 자료선택 › 3. 통합 HTML · 대화 · HITL 게시 · interrupt()</title>
-          <rect x="782" y="219" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="782" y="219" width="92" height="68" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(788 225) scale(0.6875)">
+          <rect x="794" y="219" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="794" y="219" width="92" height="68" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(800 225) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="828" y="250.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">HITL 자료승인</text>
-          <text data-detail="context" x="828" y="265.8" class="t-muted" font-size="8" text-anchor="middle">게시항목 확인</text>
-        <text data-detail="fine" x="828" y="278.6" class="t-security" font-size="7" text-anchor="middle">interrupt()</text>
+          <text data-node-label="" data-detail-anchor="" x="840" y="250.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">HITL 자료승인</text>
+          <text data-detail="context" x="840" y="265.8" class="t-muted" font-size="8" text-anchor="middle">게시항목 확인</text>
+        <text data-detail="fine" x="840" y="278.6" class="t-security" font-size="7" text-anchor="middle">interrupt()</text>
+        </g>
+
+        <g id="node-invalid_date_node" data-node-id="invalid_date_node" data-node-label="일자 오류 종료" tabindex="0" role="button" aria-label="일자 오류 종료 포커스, 당일 거래만 허용, 일자 검증 예외 (Fail-fast) › 당일 외 즉시 차단 › 1. 일자 검증 &amp; 33자 브로드캐스트" aria-pressed="false" data-node-kind="security" data-node-sublabel="당일 거래만 허용" data-node-tag="END 차단" data-node-context="일자 검증 예외 (Fail-fast) › 당일 외 즉시 차단 › 1. 일자 검증 &amp; 33자 브로드캐스트">
+          <title>일자 오류 종료 · 당일 거래만 허용 · 일자 검증 예외 (Fail-fast) › 당일 외 즉시 차단 › 1. 일자 검증 &amp; 33자 브로드캐스트 · END 차단</title>
+          <rect x="54" y="353" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="54" y="353" width="92" height="68" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(60 359) scale(0.6875)">
+            <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
+            <path d="m5.8 8 1.5 1.5 3-3"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="100" y="384" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">일자 오류 종료</text>
+          <text data-detail="context" x="100" y="398.6" class="t-muted" font-size="8" text-anchor="middle">당일 거래만 허용</text>
+        <text data-detail="fine" x="100" y="411.4" class="t-security" font-size="7" text-anchor="middle">END 차단</text>
         </g>
 
         <g id="node-viz_agent" data-node-id="viz_agent" data-node-label="시각화 에이전트" tabindex="0" role="button" aria-label="시각화 에이전트 포커스, 호출흐름 HTML, 서브에이전트 1 · 시각화 › 병렬 서브그래프 1 › 2. 개별부 정규화 &amp; 병렬 분석" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="호출흐름 HTML" data-node-tag="병렬 1" data-node-context="서브에이전트 1 · 시각화 › 병렬 서브그래프 1 › 2. 개별부 정규화 &amp; 병렬 분석">
           <title>시각화 에이전트 · 호출흐름 HTML · 서브에이전트 1 · 시각화 › 병렬 서브그래프 1 › 2. 개별부 정규화 &amp; 병렬 분석 · 병렬 1</title>
-          <rect x="491.6" y="353" width="96" height="68" rx="8" class="c-mask"/>
-          <rect x="491.6" y="353" width="96" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(497.6 359) scale(0.6875)">
+          <rect x="503.6" y="487" width="96" height="68" rx="8" class="c-mask"/>
+          <rect x="503.6" y="487" width="96" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(509.6 493) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="539.6" y="383.7" class="t-primary" font-size="9.7" font-weight="600" text-anchor="middle">시각화 에이전트</text>
-          <text data-detail="context" x="539.6" y="398.3" class="t-muted" font-size="8" text-anchor="middle">호출흐름 HTML</text>
-        <text data-detail="fine" x="539.6" y="411.1" class="t-frontend" font-size="7" text-anchor="middle">병렬 1</text>
+          <text data-node-label="" data-detail-anchor="" x="551.6" y="517.7" class="t-primary" font-size="9.7" font-weight="600" text-anchor="middle">시각화 에이전트</text>
+          <text data-detail="context" x="551.6" y="532.3" class="t-muted" font-size="8" text-anchor="middle">호출흐름 HTML</text>
+        <text data-detail="fine" x="551.6" y="545.1" class="t-frontend" font-size="7" text-anchor="middle">병렬 1</text>
         </g>
 
         <g id="node-err_agent" data-node-id="err_agent" data-node-label="에러분석 에이전트" tabindex="0" role="button" aria-label="에러분석 에이전트 포커스, 에러·위키 추론, 서브에이전트 2 · 에러 분석 › 병렬 서브그래프 2 › 2. 개별부 정규화 &amp; 병렬 분석" aria-pressed="false" data-node-kind="security" data-node-sublabel="에러·위키 추론" data-node-tag="병렬 2" data-node-context="서브에이전트 2 · 에러 분석 › 병렬 서브그래프 2 › 2. 개별부 정규화 &amp; 병렬 분석">
           <title>에러분석 에이전트 · 에러·위키 추론 · 서브에이전트 2 · 에러 분석 › 병렬 서브그래프 2 › 2. 개별부 정규화 &amp; 병렬 분석 · 병렬 2</title>
-          <rect x="483.6" y="487" width="112" height="68" rx="8" class="c-mask"/>
-          <rect x="483.6" y="487" width="112" height="68" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(489.6 493) scale(0.6875)">
+          <rect x="495.6" y="621" width="112" height="68" rx="8" class="c-mask"/>
+          <rect x="495.6" y="621" width="112" height="68" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(501.6 627) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="539.6" y="518.2" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">에러분석 에이전트</text>
-          <text data-detail="context" x="539.6" y="532.9" class="t-muted" font-size="8" text-anchor="middle">에러·위키 추론</text>
-        <text data-detail="fine" x="539.6" y="545.7" class="t-security" font-size="7" text-anchor="middle">병렬 2</text>
+          <text data-node-label="" data-detail-anchor="" x="551.6" y="652.2" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">에러분석 에이전트</text>
+          <text data-detail="context" x="551.6" y="666.9" class="t-muted" font-size="8" text-anchor="middle">에러·위키 추론</text>
+        <text data-detail="fine" x="551.6" y="679.7" class="t-security" font-size="7" text-anchor="middle">병렬 2</text>
         </g>
 
-        <g id="node-mcp_fleet" data-node-id="mcp_fleet" data-node-label="서버·I/F MCP" tabindex="0" role="button" aria-label="서버·I/F MCP 포커스, 700B 헤더+개별부, MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 33자 브로드캐스트 수집" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="700B 헤더+개별부" data-node-tag="Reducer: add" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 33자 브로드캐스트 수집">
-          <title>서버·I/F MCP · 700B 헤더+개별부 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 33자 브로드캐스트 수집 · Reducer: add</title>
-          <rect x="211.2" y="614" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="211.2" y="614" width="92" height="68" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(217.2 620) scale(0.6875)">
+        <g id="node-mcp_fleet" data-node-id="mcp_fleet" data-node-label="서버·I/F MCP" tabindex="0" role="button" aria-label="서버·I/F MCP 포커스, 700B 헤더+개별부, MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 일자 검증 &amp; 33자 브로드캐스트" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="700B 헤더+개별부" data-node-tag="Reducer: add" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 일자 검증 &amp; 33자 브로드캐스트">
+          <title>서버·I/F MCP · 700B 헤더+개별부 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 1. 일자 검증 &amp; 33자 브로드캐스트 · Reducer: add</title>
+          <rect x="223.2" y="748" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="223.2" y="748" width="92" height="68" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(229.2 754) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="257.2" y="646.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">서버·I/F MCP</text>
-          <text data-detail="context" x="257.2" y="661.1" class="t-muted" font-size="8" text-anchor="middle">700B 헤더+개별부</text>
-        <text data-detail="fine" x="257.2" y="673.9" class="t-messagebus" font-size="7" text-anchor="middle">Reducer: add</text>
+          <text data-node-label="" data-detail-anchor="" x="269.2" y="780.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">서버·I/F MCP</text>
+          <text data-detail="context" x="269.2" y="795.1" class="t-muted" font-size="8" text-anchor="middle">700B 헤더+개별부</text>
+        <text data-detail="fine" x="269.2" y="807.9" class="t-messagebus" font-size="7" text-anchor="middle">Reducer: add</text>
         </g>
 
         <g id="node-layout_api" data-node-id="layout_api" data-node-label="레이아웃 API" tabindex="0" role="button" aria-label="레이아웃 API 포커스, FLAT 메타 조회, MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="FLAT 메타 조회" data-node-tag="FLAT 전용" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석">
           <title>레이아웃 API · FLAT 메타 조회 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석 · FLAT 전용</title>
-          <rect x="369.6" y="614" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="369.6" y="614" width="92" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(375.6 620) scale(0.6875)">
+          <rect x="381.6" y="748" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="381.6" y="748" width="92" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(387.6 754) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="415.6" y="646.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">레이아웃 API</text>
-          <text data-detail="context" x="415.6" y="661.1" class="t-muted" font-size="8" text-anchor="middle">FLAT 메타 조회</text>
-        <text data-detail="fine" x="415.6" y="673.9" class="t-cloud" font-size="7" text-anchor="middle">FLAT 전용</text>
+          <text data-node-label="" data-detail-anchor="" x="427.6" y="780.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">레이아웃 API</text>
+          <text data-detail="context" x="427.6" y="795.1" class="t-muted" font-size="8" text-anchor="middle">FLAT 메타 조회</text>
+        <text data-detail="fine" x="427.6" y="807.9" class="t-cloud" font-size="7" text-anchor="middle">FLAT 전용</text>
         </g>
 
         <g id="node-wiki_rag" data-node-id="wiki_rag" data-node-label="위키 RAG" tabindex="0" role="button" aria-label="위키 RAG 포커스, 과거 장애사례, MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석" aria-pressed="false" data-node-kind="database" data-node-sublabel="과거 장애사례" data-node-tag="Vector DB" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석">
           <title>위키 RAG · 과거 장애사례 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 2. 개별부 정규화 &amp; 병렬 분석 · Vector DB</title>
-          <rect x="493.6" y="614" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="493.6" y="614" width="92" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(499.6 620) scale(0.6875)">
+          <rect x="505.6" y="748" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="505.6" y="748" width="92" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(511.6 754) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="539.6" y="635" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">위키 RAG</text>
-          <text data-detail="context" x="539.6" y="652" class="t-muted" font-size="8" text-anchor="middle">과거 장애사례</text>
-        <text data-detail="fine" x="539.6" y="670" class="t-database" font-size="7" text-anchor="middle">Vector DB</text>
+          <text data-node-label="" data-detail-anchor="" x="551.6" y="769" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">위키 RAG</text>
+          <text data-detail="context" x="551.6" y="786" class="t-muted" font-size="8" text-anchor="middle">과거 장애사례</text>
+        <text data-detail="fine" x="551.6" y="804" class="t-database" font-size="7" text-anchor="middle">Vector DB</text>
         </g>
 
         <g id="node-checkpointer" data-node-id="checkpointer" data-node-label="Checkpointer" tabindex="0" role="button" aria-label="Checkpointer 포커스, 세션 · HITL 상태, MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시" aria-pressed="false" data-node-kind="database" data-node-sublabel="세션 · HITL 상태" data-node-tag="멀티턴·재개" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시">
           <title>Checkpointer · 세션 · HITL 상태 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시 · 멀티턴·재개</title>
-          <rect x="628.8" y="614" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="628.8" y="614" width="92" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(634.8 620) scale(0.6875)">
+          <rect x="640.8" y="748" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="640.8" y="748" width="92" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(646.8 754) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="674.8" y="646.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Checkpointer</text>
-          <text data-detail="context" x="674.8" y="661.1" class="t-muted" font-size="8" text-anchor="middle">세션 · HITL 상태</text>
-        <text data-detail="fine" x="674.8" y="673.9" class="t-database" font-size="7" text-anchor="middle">멀티턴·재개</text>
+          <text data-node-label="" data-detail-anchor="" x="686.8" y="780.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Checkpointer</text>
+          <text data-detail="context" x="686.8" y="795.1" class="t-muted" font-size="8" text-anchor="middle">세션 · HITL 상태</text>
+        <text data-detail="fine" x="686.8" y="807.9" class="t-database" font-size="7" text-anchor="middle">멀티턴·재개</text>
         </g>
 
         <g id="node-qna_board" data-node-id="qna_board" data-node-label="질문게시판" tabindex="0" role="button" aria-label="질문게시판 포커스, 승인자료 게시, MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="승인자료 게시" data-node-tag="게시 API" data-node-context="MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시">
           <title>질문게시판 · 승인자료 게시 · MCP · 레이아웃 API · 위키 RAG · 게시판 › 3. 통합 HTML · 대화 · HITL 게시 · 게시 API</title>
-          <rect x="782" y="614" width="92" height="68" rx="8" class="c-mask"/>
-          <rect x="782" y="614" width="92" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(788 620) scale(0.6875)">
+          <rect x="794" y="748" width="92" height="68" rx="8" class="c-mask"/>
+          <rect x="794" y="748" width="92" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(800 754) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="834" y="635" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">질문게시판</text>
-          <text data-detail="context" x="828" y="652" class="t-muted" font-size="8" text-anchor="middle">승인자료 게시</text>
-        <text data-detail="fine" x="828" y="670" class="t-cloud" font-size="7" text-anchor="middle">게시 API</text>
+          <text data-node-label="" data-detail-anchor="" x="846" y="769" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">질문게시판</text>
+          <text data-detail="context" x="840" y="786" class="t-muted" font-size="8" text-anchor="middle">승인자료 게시</text>
+        <text data-detail="fine" x="840" y="804" class="t-cloud" font-size="7" text-anchor="middle">게시 API</text>
         </g>
 
         <!-- Edge labels -->
         <g data-detail="context" data-edge-from="collect_node" data-edge-to="mcp_fleet" data-edge-label="브로드캐스트" data-edge-key="0" data-edge-id="e_collect_mcp">
-          <rect x="259.4" y="682" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="293.2" y="692" class="t-edge-dashed" font-size="8" text-anchor="middle">브로드캐스트</text>
+          <rect x="310.4" y="511" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="344.2" y="521" class="t-edge-dashed" font-size="8" text-anchor="middle">브로드캐스트</text>
         </g>
         <g data-detail="context" data-edge-from="collect_node" data-edge-to="normalize_node" data-edge-label="raw_logs" data-edge-key="1" data-edge-id="e_collect_norm">
-          <rect x="317.2" y="233" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="341.4" y="243" class="t-edge-emphasis" font-size="8" text-anchor="middle">raw_logs</text>
+          <rect x="329.2" y="233" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="353.4" y="243" class="t-edge-emphasis" font-size="8" text-anchor="middle">raw_logs</text>
         </g>
         <g data-detail="context" data-edge-from="err_agent" data-edge-to="merge_qa" data-edge-label="에러 분석" data-edge-key="2" data-edge-id="e_err_merge">
-          <rect x="605.1" y="501" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="631.7" y="511" class="t-edge-security" font-size="8" text-anchor="middle">에러 분석</text>
+          <rect x="617.1" y="635" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="643.7" y="645" class="t-edge-security" font-size="8" text-anchor="middle">에러 분석</text>
         </g>
         <g data-detail="context" data-edge-from="err_agent" data-edge-to="wiki_rag" data-edge-label="RAG 검색" data-edge-key="3" data-edge-id="e_err_wiki">
-          <rect x="515.4" y="574.5" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="539.6" y="584.5" class="t-edge-dashed" font-size="8" text-anchor="middle">RAG 검색</text>
+          <rect x="527.4" y="708.5" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="551.6" y="718.5" class="t-edge-dashed" font-size="8" text-anchor="middle">RAG 검색</text>
         </g>
         <g data-detail="context" data-edge-from="hitl_gate" data-edge-to="qna_board" data-edge-label="승인 게시" data-edge-key="4" data-edge-id="e_hitl_board">
-          <rect x="801.4" y="440.5" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="828" y="450.5" class="t-edge-security" font-size="8" text-anchor="middle">승인 게시</text>
+          <rect x="813.4" y="507.5" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="840" y="517.5" class="t-edge-security" font-size="8" text-anchor="middle">승인 게시</text>
         </g>
         <g data-detail="context" data-edge-from="hitl_gate" data-edge-to="checkpointer" data-edge-label="중단점 저장" data-edge-key="5" data-edge-id="e_merge_ckpt">
-          <rect x="731" y="465.5" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="762.4" y="475.5" class="t-edge-dashed" font-size="8" text-anchor="middle">중단점 저장</text>
+          <rect x="744" y="511" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="775.4" y="521" class="t-edge-dashed" font-size="8" text-anchor="middle">중단점 저장</text>
         </g>
         <g data-detail="context" data-edge-from="merge_qa" data-edge-to="html_reply" data-edge-label="응답" data-edge-key="6" data-edge-id="e_merge_reply">
-          <rect x="659.8" y="172.5" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="674.8" y="182.5" class="t-edge-emphasis" font-size="8" text-anchor="middle">응답</text>
+          <rect x="671.8" y="172.5" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="686.8" y="182.5" class="t-edge-emphasis" font-size="8" text-anchor="middle">응답</text>
         </g>
         <g data-detail="context" data-edge-from="normalize_node" data-edge-to="err_agent" data-edge-label="병렬 2" data-edge-key="7" data-edge-id="e_norm_err">
-          <rect x="434.20000000000005" y="349" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="453.6" y="359" class="t-edge-security" font-size="8" text-anchor="middle">병렬 2</text>
+          <rect x="446.20000000000005" y="416" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="465.6" y="426" class="t-edge-security" font-size="8" text-anchor="middle">병렬 2</text>
         </g>
         <g data-detail="context" data-edge-from="normalize_node" data-edge-to="layout_api" data-edge-label="FLAT 조회" data-edge-key="8" data-edge-id="e_norm_layout">
-          <rect x="389" y="440.5" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="415.6" y="450.5" class="t-edge-dashed" font-size="8" text-anchor="middle">FLAT 조회</text>
+          <rect x="401" y="507.5" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="427.6" y="517.5" class="t-edge-dashed" font-size="8" text-anchor="middle">FLAT 조회</text>
         </g>
         <g data-detail="context" data-edge-from="normalize_node" data-edge-to="viz_agent" data-edge-label="병렬 1" data-edge-key="9" data-edge-id="e_norm_viz">
-          <rect x="433.20000000000005" y="183" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="452.6" y="193" class="t-edge-emphasis" font-size="8" text-anchor="middle">병렬 1</text>
+          <rect x="445.20000000000005" y="183" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="464.6" y="193" class="t-edge-emphasis" font-size="8" text-anchor="middle">병렬 1</text>
         </g>
         <g data-detail="context" data-edge-from="merge_qa" data-edge-to="hitl_gate" data-edge-label="미해결 시" data-edge-key="10" data-edge-id="e_qa_hitl">
-          <rect x="724.8" y="233" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="751.4" y="243" class="t-edge-security" font-size="8" text-anchor="middle">미해결 시</text>
+          <rect x="736.8" y="233" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="763.4" y="243" class="t-edge-security" font-size="8" text-anchor="middle">미해결 시</text>
         </g>
-        <g data-detail="context" data-edge-from="intake_router" data-edge-to="collect_node" data-edge-label="신규 33자" data-edge-key="11" data-edge-id="e_router_collect">
-          <rect x="144" y="233" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="170.6" y="243" class="t-edge-emphasis" font-size="8" text-anchor="middle">신규 33자</text>
+        <g data-detail="context" data-edge-from="intake_router" data-edge-to="collect_node" data-edge-label="오늘 33자" data-edge-key="11" data-edge-id="e_router_collect">
+          <rect x="156" y="233" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="182.6" y="243" class="t-edge-emphasis" font-size="8" text-anchor="middle">오늘 33자</text>
         </g>
-        <g data-detail="context" data-edge-from="intake_router" data-edge-to="merge_qa" data-edge-label="후속 질문" data-edge-key="12" data-edge-id="e_router_qa">
-          <rect x="314.79999999999995" y="154" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="341.4" y="164" class="t-edge-dashed" font-size="8" text-anchor="middle">후속 질문</text>
+        <g data-detail="context" data-edge-from="intake_router" data-edge-to="invalid_date_node" data-edge-label="오늘 아님" data-edge-key="12" data-edge-id="e_router_invalid">
+          <rect x="42.400000000000006" y="294" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="69" y="304" class="t-edge-security" font-size="8" text-anchor="middle">오늘 아님</text>
+        </g>
+        <g data-detail="context" data-edge-from="intake_router" data-edge-to="merge_qa" data-edge-label="후속 질문" data-edge-key="13" data-edge-id="e_router_qa">
+          <rect x="320.79999999999995" y="154" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="347.4" y="164" class="t-edge-dashed" font-size="8" text-anchor="middle">후속 질문</text>
         </g>
 
-        <g data-detail="context" data-edge-from="viz_agent" data-edge-to="merge_qa" data-edge-label="흐름도" data-edge-key="14" data-edge-id="e_viz_merge">
-          <rect x="599.8000000000001" y="367" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="619.2" y="377" class="t-edge-emphasis" font-size="8" text-anchor="middle">흐름도</text>
+        <g data-detail="context" data-edge-from="viz_agent" data-edge-to="merge_qa" data-edge-label="흐름도" data-edge-key="15" data-edge-id="e_viz_merge">
+          <rect x="611.8000000000001" y="501" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="631.2" y="511" class="t-edge-emphasis" font-size="8" text-anchor="middle">흐름도</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="20" y="710" class="t-primary" font-size="12" font-weight="650">범례</text>
-          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="시각화 · 통합 HTML" data-legend-x="20" data-legend-baseline="730" data-legend-width="127">
-            <rect x="20" y="722" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
-            <text x="42" y="730" class="t-muted" font-size="7.5" font-weight="500">시각화 · 통합 HTML</text>
+          <text x="20" y="844" class="t-primary" font-size="12" font-weight="650">범례</text>
+          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="시각화 · 통합 HTML" data-legend-x="20" data-legend-baseline="864" data-legend-width="127">
+            <rect x="20" y="856" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
+            <text x="42" y="864" class="t-muted" font-size="7.5" font-weight="500">시각화 · 통합 HTML</text>
           </g>
-          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="메인 StateGraph 노드" data-legend-x="154" data-legend-baseline="730" data-legend-width="136">
-            <rect x="154" y="722" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-            <text x="176" y="730" class="t-muted" font-size="7.5" font-weight="500">메인 StateGraph 노드</text>
+          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="메인 StateGraph 노드" data-legend-x="154" data-legend-baseline="864" data-legend-width="136">
+            <rect x="154" y="856" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
+            <text x="176" y="864" class="t-muted" font-size="7.5" font-weight="500">메인 StateGraph 노드</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="에러 분석 · HITL 승인" data-legend-x="297" data-legend-baseline="730" data-legend-width="141">
-            <rect x="297" y="722" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
-            <text x="319" y="730" class="t-muted" font-size="7.5" font-weight="500">에러 분석 · HITL 승인</text>
+          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="일자차단 · 에러분석 · HITL" data-legend-x="297" data-legend-baseline="864" data-legend-width="164">
+            <rect x="297" y="856" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
+            <text x="319" y="864" class="t-muted" font-size="7.5" font-weight="500">일자차단 · 에러분석 · HITL</text>
           </g>
-          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="MCP 브로드캐스트 도구" data-legend-x="445" data-legend-baseline="730" data-legend-width="141">
-            <rect x="445" y="722" width="14" height="9" rx="2" class="c-messagebus" stroke-width="1"/>
-            <text x="467" y="730" class="t-muted" font-size="7.5" font-weight="500">MCP 브로드캐스트 도구</text>
+          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="MCP 브로드캐스트 도구" data-legend-x="468" data-legend-baseline="864" data-legend-width="141">
+            <rect x="468" y="856" width="14" height="9" rx="2" class="c-messagebus" stroke-width="1"/>
+            <text x="490" y="864" class="t-muted" font-size="7.5" font-weight="500">MCP 브로드캐스트 도구</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="위키 RAG · Checkpointer" data-legend-x="593" data-legend-baseline="730" data-legend-width="150">
-            <rect x="593" y="722" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
-            <text x="615" y="730" class="t-muted" font-size="7.5" font-weight="500">위키 RAG · Checkpointer</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="위키 RAG · Checkpointer" data-legend-x="616" data-legend-baseline="864" data-legend-width="150">
+            <rect x="616" y="856" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
+            <text x="638" y="864" class="t-muted" font-size="7.5" font-weight="500">위키 RAG · Checkpointer</text>
           </g>
-          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="레이아웃 API · 질문게시판" data-legend-x="20" data-legend-baseline="752" data-legend-width="160">
-            <rect x="20" y="744" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
-            <text x="42" y="752" class="t-muted" font-size="7.5" font-weight="500">레이아웃 API · 질문게시판</text>
+          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="레이아웃 API · 질문게시판" data-legend-x="20" data-legend-baseline="886" data-legend-width="160">
+            <rect x="20" y="878" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
+            <text x="42" y="886" class="t-muted" font-size="7.5" font-weight="500">레이아웃 API · 질문게시판</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="사용자 입력" data-legend-x="187" data-legend-baseline="752" data-legend-width="95">
-            <rect x="187" y="744" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
-            <text x="209" y="752" class="t-muted" font-size="7.5" font-weight="500">사용자 입력</text>
+          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="사용자 입력" data-legend-x="187" data-legend-baseline="886" data-legend-width="95">
+            <rect x="187" y="878" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
+            <text x="209" y="886" class="t-muted" font-size="7.5" font-weight="500">사용자 입력</text>
           </g>
         </g>
       </svg>
@@ -6791,37 +6815,35 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="cards">
       <div class="card">
         <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>진입 일자 검증 가드 (Fail-fast)</h3>
+        </div>
+        <ul>
+          <li>최초 GUID 요청 시 guid[6:14](0-based 8자리 YYYYMMDD)와 서버 오늘 날짜 비교</li>
+          <li>불일치 또는 36자 미만이면 MCP 조회 전 invalid_date_node로 에러 반환 후 즉시 END</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <div class="card-dot cyan"></div>
           <h3>State &amp; Reducer 핵심 설계</h3>
         </div>
         <ul>
           <li>raw_logs: Annotated[list, operator.add] — 전체 서버 MCP 병렬 조회 결과를 자동 누적</li>
-          <li>messages: Annotated[list, add_messages] — 멀티턴 대화 및 HITL 승인 이력 유지</li>
-          <li>normalized_logs / flow_html / error_analysis / report_html / board_draft — 단계별 덮어쓰기</li>
+          <li>messages: Annotated[list, add_messages] — 멀티턴 대화 및 에러/HITL 이력 유지</li>
+          <li>guid_date / is_today_guid / normalized_logs / flow_html / error_analysis — 단계별 덮어쓰기</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot emerald"></div>
-          <h3>개별부 통일 파싱 전략 (코드 노드)</h3>
+          <h3>개별부 파싱 · HITL · 위키 선순환</h3>
         </div>
         <ul>
-          <li>FLAT: 거래코드로 레이아웃 서버 API 호출 후 바이트 오프셋 파싱 → JSON</li>
-          <li>XML: 쭉 들어온 XML 원문을 XML-to-JSON 파서로 변환 → JSON</li>
-          <li>JSON: 그대로 파싱해 모든 서버 로그를 단일 parsed_body 스키마로 통일</li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="card-dot rose"></div>
-          <h3>HITL &amp; 위키 선순환 (프로토타입 범위)</h3>
-        </div>
-        <ul>
-          <li>미해결 시 LLM이 추출한 게시 후보 자료를 interrupt()로 보여주고 유저 승인 후 등록</li>
-          <li>질문게시판 위키(RAG) 검색 → 미해결 시 게시판 등록 → 추후 위키 재축적 선순환</li>
-          <li>개인정보 마스킹 등 보안 기능은 프로토타입 이후 고도화 단계로 분리</li>
+          <li>FLAT(레이아웃 API) · XML(파서) · JSON 모두 결정론적 코드 노드에서 통일 JSON 변환</li>
+          <li>미해결 시 LLM이 추린 자료를 interrupt() 승인 후 게시판 등록 → 추후 위키 RAG 재축적</li>
         </ul>
       </div>
     </div>

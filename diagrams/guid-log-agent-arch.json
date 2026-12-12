@@ -5,13 +5,13 @@
     "title": "GUID 거래 로그 대응 에이전트 시스템 아키텍처 (프로토타입)",
     "locale": "ko",
     "quality_profile": "showcase",
-    "output": ".archify/architecture-guid-log-agent-20261212-103000/guid-log-agent-arch.html",
+    "output": "guid-log-agent-prototype/diagrams/guid-log-agent-arch.html",
     "legend": {
       "entries": {
         "external": { "label": "사용자" },
         "frontend": { "label": "채팅 · 리포트 UI" },
         "backend": { "label": "에이전트 · 메타 서버" },
-        "security": { "label": "에러분석 · HITL" },
+        "security": { "label": "일자검증 · 에러분석 · HITL" },
         "messagebus": { "label": "MCP 로그 수집 계층" },
         "database": { "label": "로그 DB · 상태 · 위키 RAG" },
         "cloud": { "label": "사내 질문게시판" }
@@ -34,15 +34,23 @@
       "type": "frontend",
       "label": "채팅·HTML 뷰어",
       "sublabel": "리포트 · HITL",
-      "explanation": "거래 흐름도와 에러 분석이 통합된 HTML을 렌더링하고, 에이전트와의 대화 및 HITL 게시 자료 선택·승인 인터페이스를 제공합니다."
+      "explanation": "거래 흐름도와 에러 분석이 통합된 HTML을 렌더링하고, 당일 외 GUID 차단 에러 및 HITL 게시 자료 선택·승인 인터페이스를 제공합니다."
+    },
+    {
+      "id": "date_guard",
+      "type": "security",
+      "label": "일자 검증 라우터",
+      "sublabel": "guid[6:14]==오늘",
+      "tag": "Fail-fast",
+      "explanation": "최초 GUID 요청 시 0-based 인덱스 6부터 8자리(YYYYMMDD)가 에이전트 서버의 오늘 날짜인지 검증합니다. 오늘이 아니면 MCP 조회를 실행하지 않고 invalid_date_node에서 에러 메시지를 반환 후 종료합니다."
     },
     {
       "id": "langgraph_core",
       "type": "backend",
       "label": "LangGraph 코어",
-      "sublabel": "라우팅·파싱·병합",
+      "sublabel": "수집·파싱·병합",
       "tag": "StateGraph",
-      "explanation": "메인 StateGraph 런타임입니다. 앞 33자 거래키 추출, 전체 MCP 브로드캐스트 호출, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율(Fan-out/Fan-in), HITL interrupt 제어를 담당합니다."
+      "explanation": "메인 StateGraph 런타임입니다. 일자 검증을 통과한 33자 거래키 브로드캐스트, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율(Fan-out/Fan-in), HITL interrupt 제어를 담당합니다."
     },
     {
       "id": "viz_subagent",
@@ -115,7 +123,7 @@
     {
       "kind": "region",
       "label": "에이전트 런타임 (LangGraph)",
-      "wraps": ["chat_ui", "langgraph_core", "viz_subagent", "err_subagent", "checkpointer"]
+      "wraps": ["chat_ui", "date_guard", "langgraph_core", "viz_subagent", "err_subagent", "checkpointer"]
     },
     {
       "kind": "region",
@@ -137,10 +145,17 @@
       "variant": "emphasis"
     },
     {
-      "id": "c_ui_core",
+      "id": "c_ui_guard",
       "from": "chat_ui",
+      "to": "date_guard",
+      "label": "최초 검증",
+      "variant": "security"
+    },
+    {
+      "id": "c_guard_core",
+      "from": "date_guard",
       "to": "langgraph_core",
-      "label": "실행 / 재개",
+      "label": "당일 통과",
       "variant": "emphasis"
     },
     {
@@ -214,6 +229,14 @@
   ],
   "cards": [
     {
+      "dot": "rose",
+      "title": "진입 일자 검증 (Fail-fast)",
+      "items": [
+        "guid[6:14](8자리 YYYYMMDD)가 서버 오늘 날짜가 아니면 invalid_date_node로 즉시 차단",
+        "당일 거래만 MCP 브로드캐스트로 전달해 불필요한 전 서버 조회 부하 방지"
+      ]
+    },
+    {
       "dot": "cyan",
       "title": "분산 로그 수집 & 정규화",
       "items": [
@@ -223,18 +246,10 @@
     },
     {
       "dot": "violet",
-      "title": "병렬 서브에이전트 & 통합 HTML",
+      "title": "병렬 서브에이전트 · 위키 RAG · HITL",
       "items": [
-        "시각화 서브에이전트(흐름도) + 에러분석 서브에이전트(표준에러 + 위키 RAG) 동시 실행",
-        "결과를 단일 통합 HTML로 합쳐 제공하고 Checkpointer로 후속 대화 유지"
-      ]
-    },
-    {
-      "dot": "amber",
-      "title": "지식 선순환 & 프로토타입 범위",
-      "items": [
-        "미해결 이슈는 LLM이 추려낸 자료를 HITL 승인 후 질문게시판 등록 → 추후 위키 RAG 반영",
-        "개인정보 마스킹·권한 제어는 프로토타입 검증 후 고도화 단계에서 추가"
+        "시각화 + 에러분석(위키 RAG) 동시 실행 후 통합 HTML 제공 및 Checkpointer로 대화 유지",
+        "미해결 이슈는 HITL 승인 후 질문게시판 등록 → 추후 위키 RAG 재축적 선순환"
       ]
     }
   ]

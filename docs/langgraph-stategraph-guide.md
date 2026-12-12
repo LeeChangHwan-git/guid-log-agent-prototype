@@ -8,9 +8,11 @@
 
 ```mermaid
 flowchart TD
-    S((START)) --> intake_router[intake_router<br/>33자 거래키 추출]
-    intake_router -.->|"Conditional Edge + Send<br/>신규 GUID (전체 서버 브로드캐스트)"| fetch_one_mcp[fetch_one_mcp × N<br/>서버·I/F별 MCP 병렬 호출]
-    intake_router -.->|"Conditional Edge<br/>후속 질문"| merge_qa
+    S((START)) --> intake_router[intake_router<br/>guid[6:14] 서버 오늘 날짜 검증 · 33자 키 추출]
+    intake_router -.->|"Conditional Edge 1<br/>오늘 날짜 아님 / 형식 오류"| invalid_date_node[invalid_date_node<br/>조회 불가 에러 안내 반환]
+    invalid_date_node --> E0((END))
+    intake_router -.->|"Conditional Edge 2 + Send<br/>오늘 GUID 통과 (전체 서버 브로드캐스트)"| fetch_one_mcp[fetch_one_mcp × N<br/>서버·I/F별 MCP 병렬 호출]
+    intake_router -.->|"Conditional Edge 3<br/>후속 질문"| merge_qa
     fetch_one_mcp -->|"Fan-in + operator.add"| normalize_node[normalize_node<br/>FLAT/XML/JSON 파싱 & 경로순번 소팅]
     normalize_node -->|"Fan-out 1"| viz_agent[viz_agent<br/>시각화 서브에이전트]
     normalize_node -->|"Fan-out 2"| err_agent[err_agent<br/>에러분석 서브에이전트 + 위키 RAG]
@@ -31,8 +33,11 @@ LangGraph에서는 모든 노드가 하나의 **`State`(`TypedDict`)**를 읽고
 ```python
 class LogAgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]      # Reducer 1: 대화 누적
-    guid: str                                                 # 기본 Reducer: 덮어쓰기
-    tx_key: str                                               # 기본 Reducer: 덮어쓰기
+    guid: str                                                 # 입력된 36자 GUID
+    tx_key: str                                               # 앞 33자 거래키
+    guid_date: str                                            # guid[6:14] 추출 일자 (YYYYMMDD)
+    is_today_guid: bool                                       # 에이전트 서버 오늘 날짜 일치 여부
+    validation_error: str | None                              # 일자/형식 검증 실패 사유
     raw_logs: Annotated[list[UnifiedLog], operator.add]       # Reducer 2: 병렬 리스트 합치기
     normalized_logs: list[UnifiedLog]                         # 기본 Reducer: 덮어쓰기
     flow_html: str                                            # 기본 Reducer: 덮어쓰기
@@ -46,9 +51,9 @@ class LogAgentState(TypedDict):
 
 | 필드 | 적용된 `Reducer` | 동작 방식 | 이 에이전트에서 필요한 이유 |
 | :--- | :--- | :--- | :--- |
-| `messages` | `add_messages` | 새 메시지를 기존 리스트 뒤에 추가 (같은 ID면 교체) | 멀티턴 Q&A 대화 이력이 턴마다 덮어써지지 않고 누적되어야 함 |
+| `messages` | `add_messages` | 새 메시지를 기존 리스트 뒤에 추가 (같은 ID면 교체) | 멀티턴 Q&A 및 에러 안내 메시지가 턴마다 덮어써지지 않고 누적되어야 함 |
 | `raw_logs` | `operator.add` | 여러 노드가 반환한 리스트를 `list1 + list2`로 자동 결합 | `Send`로 4개 이상 MCP 서버를 **동시(병렬)** 호출할 때, 서로 덮어쓰지 않고 모든 서버의 로그를 하나로 모아야 함 |
-| `flow_html`, `error_analysis` 등 | **기본(지정 안 함)** | 새 반환값으로 기존 값을 덮어씀 | 단일 노드가 계산해 최신 결과 1개를 보관하면 되는 필드 *(두 병렬 서브에이전트가 서로 다른 키에 쓰므로 충돌 없음)* |
+| `guid_date`, `is_today_guid`, `validation_error` 등 | **기본(지정 안 함)** | 새 반환값으로 기존 값을 덮어씀 | 단일 노드가 계산해 최신 판별 결과 1개를 보관하면 되는 필드 |
 
 > **핵심 포인트**: 만약 `raw_logs`에 `operator.add` Reducer를 붙이지 않고 `Send`로 병렬 호출하면, LangGraph가 *"여러 병렬 노드가 같은 State 키에 동시에 덮어쓰려 한다(`InvalidUpdateError`)"*며 에러를 발생시킵니다.
 
@@ -60,7 +65,8 @@ class LogAgentState(TypedDict):
 
 | 노드명 | 유형 | 입력 | 반환(갱신하는 State 키) | 역할 설명 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`intake_router`** | 메인 노드 | `guid` | `tx_key` | 36자 `GUID`에서 앞 33자리 공통 거래키(`tx_key`)를 추출하고 다음 분기 준비 |
+| **`intake_router`** | 진입 · 검증 노드 | `guid`, `normalized_logs` | `tx_key`, `guid_date`, `is_today_guid`, `validation_error` | 최초 요청 시 36자 GUID에서 `guid[6:14]`(`YYYYMMDD`)를 추출해 에이전트 서버 오늘 날짜와 비교하고 검증 결과를 State에 기록 |
+| **`invalid_date_node`** | 예외 응답 노드 | `validation_error` | `messages` | `guid[6:14]`가 오늘 날짜가 아니거나 GUID 형식이 잘못된 경우 조회 불가 안내 `AIMessage`를 반환하고 즉시 `END` |
 | **`fetch_one_mcp`** | 병렬 워커 노드 | `Send` payload (`server`, `tx_key`) | `raw_logs` (`list`) | 지정된 1개 서버/인터페이스 MCP를 호출해 해당 거래의 로그 스냅샷 Row들을 통일 양식으로 반환 |
 | **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `normalized_logs` | `FLAT`(레이아웃 API) · `XML`(파서) · `JSON` 개별부를 통일 JSON(`parsed_body`)으로 변환하고 뒤 3자리 `seq_no` 순 정렬 |
 | **`viz_agent`** | 서브에이전트 1 | `normalized_logs` | `flow_html` | 정렬된 로그에서 채널·인터페이스·서버 간 요청/응답 흐름을 추적해 HTML 다이어그램 조각 생성 |
@@ -78,6 +84,7 @@ class LogAgentState(TypedDict):
 ### ① 일반 엣지 (`add_edge`) — 무조건 다음 노드로 이동
 ```python
 builder.add_edge(START, "intake_router")
+builder.add_edge("invalid_date_node", END)
 builder.add_edge("fetch_one_mcp", "normalize_node")
 builder.add_edge("hitl_gate", "qna_board")
 builder.add_edge("qna_board", END)
@@ -85,7 +92,32 @@ builder.add_edge("qna_board", END)
 * 조건 없이 고정된 순서로 이동합니다.
 * `START`와 `END`는 그래프의 시작과 종료를 나타내는 특수 노드입니다.
 
-### ② 조건부 엣지 (`add_conditional_edges`) — State를 보고 분기
+### ② 3갈래 조건부 엣지 (`add_conditional_edges`) + `Send` 동적 Fan-out
+```python
+def route_entry(state: LogAgentState):
+    # 1) 이미 조회된 로그가 있으면 후속 Q&A로 이동
+    if state.get("normalized_logs"):
+        return "merge_qa"
+    # 2) 최초 요청에서 오늘 날짜가 아니거나 형식 오류면 에러 노드로 튕김
+    if not state.get("is_today_guid"):
+        return "invalid_date_node"
+    # 3) 오늘 날짜 검증 통과 → 전체 서버 MCP에 앞 33자리로 브로드캐스트 Fan-out
+    return [
+        Send("fetch_one_mcp", {"server": srv, "tx_key": state["tx_key"]})
+        for srv in MCP_SERVERS
+    ]
+
+builder.add_conditional_edges(
+    "intake_router",
+    route_entry,
+    ["invalid_date_node", "fetch_one_mcp", "merge_qa"],
+)
+```
+* **라우팅 함수와 노드의 역할 분리**: `intake_router` 노드가 날짜 비교와 State 기록을 수행하고, `route_entry` 함수는 State만 읽고 **어디로 보낼지만 결정**합니다.
+* **조기 차단(Fail-fast)**: 오늘 날짜가 아닌 GUID는 MCP 브로드캐스트까지 가지 않고 `invalid_date_node` → `END`로 즉시 종료됩니다.
+* **시각화 팁**: `add_conditional_edges`의 세 번째 인자(`["invalid_date_node", "fetch_one_mcp", "merge_qa"]`)를 명시해야 `draw_mermaid_png()`가 3갈래 분기 화살표를 모두 정확하게 그려줍니다.
+
+### ③ 후속 Q&A 종료 vs HITL 분기 (`add_conditional_edges`)
 ```python
 def route_after_qa(state: LogAgentState) -> Literal["hitl_gate", "__end__"]:
     return "hitl_gate" if state.get("need_board_post") else END
@@ -96,24 +128,6 @@ builder.add_conditional_edges(
     {"hitl_gate": "hitl_gate", END: END},
 )
 ```
-* `route_after_qa` 같은 라우팅 함수가 현재 `State`를 검사해 다음 노드 이름을 반환합니다.
-* **주의**: 라우팅 함수는 `State`를 변경하지 않고 **어디로 갈지만 결정**합니다.
-
-### ③ `Send` 동적 Fan-out — 실행 시점에 병렬 워커 개수 결정
-```python
-def route_entry(state: LogAgentState):
-    if state.get("tx_key") and not state.get("normalized_logs"):
-        return [
-            Send("fetch_one_mcp", {"server": srv, "tx_key": state["tx_key"]})
-            for srv in MCP_SERVERS
-        ]
-    return "merge_qa"
-
-builder.add_conditional_edges("intake_router", route_entry, ["fetch_one_mcp", "merge_qa"])
-```
-* 서버가 4대든 20대든 `MCP_SERVERS` 목록만큼 `fetch_one_mcp` 노드를 **동시에 병렬 실행**합니다.
-* 각 워커가 끝난 뒤 모두 `normalize_node`로 자동 합류(Fan-in)하며, 반환된 `raw_logs`는 `operator.add` Reducer로 합쳐집니다.
-* **시각화 팁**: `add_conditional_edges`의 세 번째 인자(`["fetch_one_mcp", "merge_qa"]`)를 명시해야 `draw_mermaid_png()`가 `Send` 분기 화살표를 누락하지 않고 정확하게 그려줍니다.
 
 ### ④ 정적 병렬 Fan-out & Fan-in — 역할이 다른 서브에이전트 동시 실행
 ```python
@@ -133,7 +147,7 @@ graph = builder.compile(checkpointer=MemorySaver())
 config = {"configurable": {"thread_id": "session-001"}}
 ```
 * 같은 `thread_id`로 호출할 때마다 이전 턴의 `State`(이미 수집한 `normalized_logs`, `report_html`, `messages`)가 자동으로 복원됩니다.
-* 덕분에 후속 질문을 할 때 매번 MCP로 DB를 다시 조회하지 않고 `intake_router` → `merge_qa`로 바로 넘어가 응답할 수 있습니다.
+* 덕분에 후속 질문을 할 때 매번 일자 재검증이나 MCP DB 재조회 없이 `intake_router` → `merge_qa`로 바로 넘어가 응답할 수 있습니다.
 
 ### ② `interrupt()`와 `Command(resume=...)` (Human-in-the-Loop)
 ```python
@@ -152,8 +166,9 @@ final = graph.invoke(Command(resume=approved_draft), config=config)
 
 프로토타입 Mock 노트북을 실제 동작하는 에이전트로 발전시킬 때 각 노드를 아래 순서로 교체하면 됩니다.
 
-1. **`fetch_one_mcp`**: Mock 대신 `langchain-mcp-adapters`를 연결해 실제 서버별 MCP 도구 호출
-2. **`normalize_node`**: `FLAT` 포맷일 때 실제 사내 레이아웃 API 호출 + 바이트 슬라이싱 함수, `XML`일 때 `xmltodict.parse()` 적용
-3. **`err_agent`**: 질문게시판 위키 문서를 임베딩한 VectorDB(Chroma/FAISS/PGVector) Retriever 도구 연결
-4. **`viz_agent` & `merge_qa`**: LLM(`ChatOpenAI`, `ChatAnthropic`, `ChatGoogleGenerativeAI` 등)과 구조화 출력(`with_structured_output`) 연결
-5. **`Checkpointer`**: 프로토타입 `MemorySaver` → 영속 저장소(`SqliteSaver` 또는 `PostgresSaver`)로 교체
+1. **`intake_router`**: 사내 표준 타임존(`Asia/Seoul`) 고정 및 공휴일/영업일 예외 규칙이 필요하면 확장
+2. **`fetch_one_mcp`**: Mock 대신 `langchain-mcp-adapters`를 연결해 실제 서버별 MCP 도구 호출
+3. **`normalize_node`**: `FLAT` 포맷일 때 실제 사내 레이아웃 API 호출 + 바이트 슬라이싱 함수, `XML`일 때 `xmltodict.parse()` 적용
+4. **`err_agent`**: 질문게시판 위키 문서를 임베딩한 VectorDB(Chroma/FAISS/PGVector) Retriever 도구 연결
+5. **`viz_agent` & `merge_qa`**: LLM(`ChatOpenAI`, `ChatAnthropic`, `ChatGoogleGenerativeAI` 등)과 구조화 출력(`with_structured_output`) 연결
+6. **`Checkpointer`**: 프로토타입 `MemorySaver` → 영속 저장소(`SqliteSaver` 또는 `PostgresSaver`)로 교체
