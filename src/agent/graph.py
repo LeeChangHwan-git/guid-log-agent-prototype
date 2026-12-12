@@ -383,19 +383,18 @@ def build_guid_log_agent(
             out_file.write_text(report, encoding="utf-8")
 
             if err.get("found"):
-                diff_note = f"\n- **200↔100 필드 차이 감지**: {', '.join(err['req_diff_hops'])}" if err.get("req_diff_hops") else ""
+                diff_note = f"\n• **200↔100 차이**: {', '.join(err['req_diff_hops'])} (100개 중 2개)" if err.get("req_diff_hops") else ""
                 msg = (
-                    f"**GUID `{state['guid']}` 분석 완료** (5대 MCP 총 {len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}개 홉)\n"
-                    f"- **최초 장애 지점 (★ROOT)**: `{err['error_server']}` `[{err['first_error_step']}]` — `{err['error_code']}` ({err['error_message']})\n"
-                    f"- **에러 전파 경로**: {err['propagation_path']}{diff_note}\n"
-                    f"- **위키 RAG 가이드**: {err['wiki_rag_hint']}\n\n"
-                    f"우측 인터랙티브 도식화에서 각 `100/200/300/400` 박스나 **`DIFF!`** 화살표를 클릭해 JSON을 확인하시고, 궁금한 점을 이어서 질문해 주세요!"
+                    f"**장애 감지 · `{err['error_code']}`** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
+                    f"• **최초 원인**: `{err['error_server']}` `[{err['first_error_step']}]` — {err['error_message']}{diff_note}\n"
+                    f"• **조치 요약**: {err['wiki_rag_hint']}\n\n"
+                    f"우측 도식에서 박스나 **`DIFF!`** 화살표를 클릭해 100개 필드를 검색·비교하거나 아래에서 질문하세요."
                 )
             else:
                 msg = (
-                    f"**GUID `{state['guid']}` 분석 완료** (5대 MCP 총 {len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}개 홉)\n"
-                    f"- **상태**: ✅ `CHANNEL → MCI → CORE_A → EAI → CORE_B` 전 구간 정상 완료 (CORE_A 200/300 2회 호출 포함)\n\n"
-                    f"우측 도식화 화면에서 각 구간 전문을 클릭해 보거나, 특정 서버(`MCI`, `CORE_A`, `EAI`, `CORE_B`)·소요시간·JSON 내용을 질문해 주세요!"
+                    f"**정상 완료** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
+                    f"• `CHANNEL → MCI → CORE_A(200/300 ×2) → EAI → CORE_B` 전 구간 정상\n\n"
+                    f"우측 도식 박스를 클릭해 100개 전문 필드를 조회하거나 궁금한 구간을 질문하세요."
                 )
             return {
                 "report_html": report,

@@ -8,34 +8,17 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from src.mocks.telegram_spec import build_flat_layout_fields
+
 app = FastAPI(title="Mock Platform APIs (Layout + Wiki RAG + QnA Board)")
 
-# 1. 거래코드별 FLAT 전문 바이트/문자 레이아웃 정의 (거래코드 + REQ/RES)
+# 1. 거래코드별 FLAT 전문 바이트/문자 레이아웃 정의 (100개 표준전문 필드)
+_STANDARD_100_FIELDS = build_flat_layout_fields()
 FLAT_LAYOUTS: dict[tuple[str, str], list[dict]] = {
-    ("TRX001", "REQ"): [
-        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
-        {"name": "amount", "start": 6, "length": 10, "type": "int", "desc": "이체금액"},
-        {"name": "currency", "start": 16, "length": 3, "type": "str", "desc": "통화코드"},
-        {"name": "actionDetail", "start": 19, "length": 20, "type": "str", "desc": "처리액션상세"},
-    ],
-    ("TRX001", "RES"): [
-        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
-        {"name": "resultOrErrCode", "start": 6, "length": 10, "type": "str", "desc": "결과/에러코드"},
-        {"name": "statusFlag", "start": 16, "length": 3, "type": "str", "desc": "상태플래그(OK/NG)"},
-        {"name": "detailMessage", "start": 19, "length": 20, "type": "str", "desc": "응답상세메시지"},
-    ],
-    ("TRX002", "REQ"): [
-        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
-        {"name": "amount", "start": 6, "length": 10, "type": "int", "desc": "조회대상금액"},
-        {"name": "currency", "start": 16, "length": 3, "type": "str", "desc": "통화코드"},
-        {"name": "actionDetail", "start": 19, "length": 20, "type": "str", "desc": "한도조회구분"},
-    ],
-    ("TRX002", "RES"): [
-        {"name": "txCode", "start": 0, "length": 6, "type": "str", "desc": "거래코드"},
-        {"name": "resultOrErrCode", "start": 6, "length": 10, "type": "str", "desc": "결과/에러코드"},
-        {"name": "statusFlag", "start": 16, "length": 3, "type": "str", "desc": "상태플래그(OK/NG)"},
-        {"name": "detailMessage", "start": 19, "length": 20, "type": "str", "desc": "한도조회결과"},
-    ],
+    ("TRX001", "REQ"): _STANDARD_100_FIELDS,
+    ("TRX001", "RES"): _STANDARD_100_FIELDS,
+    ("TRX002", "REQ"): _STANDARD_100_FIELDS,
+    ("TRX002", "RES"): _STANDARD_100_FIELDS,
 }
 
 # 2. 사내 질문게시판 위키화 지식 베이스 (인메모리 RAG 저장소)

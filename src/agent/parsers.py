@@ -41,7 +41,12 @@ async def parse_body_to_unified_json(api_base: str, log: UnifiedLog) -> dict:
             if isinstance(body, dict):
                 norm = {}
                 for k, v in body.items():
-                    norm[k] = int(v) if isinstance(v, str) and v.isdigit() else v
+                    if v is None:
+                        norm[k] = ""
+                    elif isinstance(v, str) and v.isdigit():
+                        norm[k] = int(v)
+                    else:
+                        norm[k] = v
                 return {"_parser": f"xmltodict({root_tag})", **norm}
         return {"_parser": "xmltodict", **parsed_xml}
 

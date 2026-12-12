@@ -16,7 +16,8 @@ guid-log-agent-prototype/
 ├── src/
 │   ├── schemas.py                         # UnifiedLog, InputState, LogAgentState, merge_or_reset_logs
 │   ├── mocks/
-│   │   ├── mock_db.py                     # 5개 서버(CHANNEL/MCI/CORE_A/EAI/CORE_B) 100~400 스냅샷 DB
+│   │   ├── telegram_spec.py               # 실제 표준전문 100개 필드 명세 & FLAT/XML/JSON 일관 인코더
+│   │   ├── mock_db.py                     # 5개 서버(CHANNEL/MCI/CORE_A/EAI/CORE_B) 100필드 스냅샷 DB
 │   │   ├── mcp_log_server.py              # 공식 MCP SDK 기반 서버별 Mock MCP 서버 (stdio)
 │   │   └── mock_platform_api.py           # FastAPI Mock 서버 (FLAT 레이아웃 API · 위키 RAG · 질문게시판)
 │   ├── agent/
@@ -52,7 +53,7 @@ python3 -m venv .venv
 브라우저에서 **`http://127.0.0.1:8000`** 으로 접속하면 아래 기능을 바로 체험할 수 있습니다:
 * **원클릭 예시 GUID 4종** (오늘 장애 거래 / 오늘 정상 거래 / 어제 날짜 차단 / GUID 누락 테스트)
 * **좌측 AI 채팅 패널**: GUID 입력 → 데이터 기반 후속 Q&A (`200↔100 Diff` 비교, 서버별 상세, 지연 구간, 에러 전파/위키 조치) → 미해결 시 **인라인 HITL 수정·승인·취소 카드**
-* **우측 실시간 도식화 캔버스**: 직사각형 서버박스(`CHANNEL`·`MCI`·`CORE_A`·`EAI`·`CORE_B`), `100/200/300/400` 다중 호출, `DIFF!` 화살표 및 클릭 JSON/700B 헤더 인스펙터가 생성된 HTML 그대로 렌더링되며 새 탭 열기·HTML 다운로드·게시판/위키 현황 확인 지원
+* **우측 실시간 도식화 캔버스**: **채팅 접기(`⤢ 도식 크게`, `⌘B`)·드래그 리사이저·마우스 줌/팬**으로 도식을 크게 볼 수 있으며, 노드·`DIFF!` 클릭 시 **100개 필드 전용 슬라이드 인스펙터**(실시간 검색 · 7개 카테고리 필터 · 빈 값 숨기기 · 차이만 보기 · 넓게 보기)가 열립니다.
 
 ### 2) 원클릭 CLI E2E 자동 검증 (5대 Mock MCP + FastAPI + HTML 파일 생성)
 
