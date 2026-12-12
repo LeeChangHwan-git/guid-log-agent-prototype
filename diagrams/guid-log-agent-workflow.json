@@ -122,9 +122,9 @@
       "col": 3,
       "type": "frontend",
       "label": "시각화 에이전트",
-      "sublabel": "SVG도식→HTML",
+      "sublabel": "클릭 SVG · 100~400",
       "tag": "Subgraph 1",
-      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html)로 동작합니다. ① 4개 서버 생명선과 100/200/300/400 왕복 화살표(정상 파랑 / 에러 빨강)를 실제 SVG로 도식화하고, ② SVG 도식 + 서버별 요약 + 상세 테이블을 HTML로 조립합니다(xray=True 시 내부 전개)."
+      "explanation": "2단계 서브그래프(viz_build_diagram → viz_render_html)입니다. 정상 요청과 에러 응답(★ROOT 최초 장애 및 전파 구간)을 모두 클릭 가능한 SVG 시퀀스 화살표로 도식화하고 서버별 100→200→300→400 요약을 생성합니다."
     },
     {
       "id": "err_agent",
@@ -152,9 +152,9 @@
       "col": 4,
       "type": "backend",
       "label": "HTML 통합·Q&A",
-      "sublabel": "Fan-in · 대화",
+      "sublabel": "에러·JSON 인스펙터",
       "tag": "add_messages",
-      "explanation": "시각화와 에러분석 서브에이전트가 모두 완료되면(Fan-in) 흐름도·에러분석·전문 JSON을 단일 통합 HTML(State.report_html)로 결합합니다. 이후 add_messages Reducer로 대화 이력을 유지하며 후속 Q&A에 답합니다."
+      "explanation": "viz_agent의 클릭 가능한 SVG 도식과 err_agent의 최초 장애 지점(ROOT CAUSE)·전파 경로·위키 RAG 힌트를 하나의 인터랙티브 HTML로 통합합니다. 각 화살표 클릭 시 해당 구간의 700B 헤더·parsed_body JSON·원문·에러 분석이 즉시 표시됩니다."
     },
     {
       "id": "html_reply",
@@ -162,8 +162,8 @@
       "col": 4,
       "type": "frontend",
       "label": "통합 HTML·답변",
-      "sublabel": "흐름·분석·채팅",
-      "explanation": "사용자에게 거래 흐름도, 에러 원인 분석, 위키 유사 사례, 구간별 JSON 전문이 모두 담긴 통합 HTML과 설명 답변을 반환합니다."
+      "sublabel": "클릭 JSON · 에러뷰",
+      "explanation": "정상·에러 전 구간 SVG 시퀀스 다이어그램, 최초 장애 배지, 화살표 클릭 시 열리는 구간별 JSON 인스펙터, 그리고 자연어 답변을 함께 제공합니다."
     },
     {
       "id": "checkpointer",
@@ -332,10 +332,10 @@
     },
     {
       "dot": "emerald",
-      "title": "병렬 서브그래프 (도식·HTML + ReAct)",
+      "title": "병렬 서브그래프 & 인터랙티브 JSON 뷰어",
       "items": [
-        "viz_agent 서브그래프: viz_build_diagram(SVG 시퀀스 도식화) → viz_render_html(HTML 조립)",
-        "err_agent 서브그래프: create_agent 방식 ReAct 루프(err_model ↔ err_wiki_tools) — xray=True로 양쪽 모두 전개"
+        "viz_agent(정상·에러 클릭 SVG) + err_agent(create_agent ReAct) → merge_qa에서 에러배지·JSON 인스펙터 통합",
+        "다이어그램의 각 화살표 클릭 시 700B 헤더 · parsed_body JSON · 원문 · 위키 힌트를 즉시 확인"
       ]
     }
   ]

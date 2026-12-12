@@ -46,13 +46,13 @@ flowchart TD
     normalize_node -->|"Fan-out 1"| viz_build_diagram
     normalize_node -->|"Fan-out 2"| err_model
     subgraph viz_agent["viz_agent (도식화 · HTML 서브그래프)"]
-        viz_build_diagram["viz_build_diagram<br/>왕복 시퀀스 SVG 도식화"] --> viz_render_html["viz_render_html<br/>SVG + 100~400 요약 + HTML 조립"]
+        viz_build_diagram["viz_build_diagram<br/>정상·에러 클릭 SVG 도식화"] --> viz_render_html["viz_render_html<br/>서버별 100~400 요약 HTML"]
     end
     subgraph err_agent["err_agent (ReAct 서브그래프 / create_agent 교체 영역)"]
-        err_model["err_model<br/>장애 원인 추론"] -.->|"RAG 필요 시"| err_wiki_tools["err_wiki_tools<br/>위키 RAG 검색 도구"]
+        err_model["err_model<br/>최초 장애 · 전파 · 원인 추론"] -.->|"RAG 필요 시"| err_wiki_tools["err_wiki_tools<br/>위키 RAG 검색 도구"]
         err_wiki_tools --> err_model
     end
-    viz_render_html -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
+    viz_render_html -->|"Fan-in"| merge_qa["merge_qa<br/>SVG + 에러배지 + 클릭 JSON 인스펙터 통합 및 Q&A"]
     err_model -->|"Fan-in"| merge_qa
     merge_qa -.->|"Conditional Edge: 해결 완료"| E1(("END"))
     merge_qa -.->|"Conditional Edge: 미해결 시"| hitl_gate["hitl_gate<br/>HITL interrupt 자료 승인 대기"]
@@ -122,9 +122,9 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 | **`broadcast_mcp`** | 브로드캐스트 디스패처 | `tx_key` | `{}` (상태 변경 없음) | 일자 검증을 통과한 33자리 `tx_key`를 등록된 모든 MCP 서버 노드로 동시에 쏘는 정적 Fan-out 진입점 |
 | **`mcp_channel` · `mcp_interface` · `mcp_core_a` · `mcp_core_b`** | 서버별 MCP 워커 노드 (4개 병렬) | `tx_key` | `raw_logs` (`list`) | `for` 루프(`make_mcp_node`)로 등록된 각 서버·인터페이스 전용 MCP 호출 노드. 반환 리스트는 `operator.add` Reducer로 자동 병합 |
 | **`normalize_node`** | 결정론적 코드 노드 | `raw_logs` | `logs_by_system`, `normalized_logs` | `FLAT`(레이아웃 API) · `XML` · `JSON` 개별부 통일 JSON 변환 + ① 서버별(`source_system`) `100→200→300→400` 정렬 + ② E2E 왕복 시퀀스 복합 정렬(요청 `100·200` 오름차순, 응답 `300·400` 내림차순) |
-| **`viz_agent` (`viz_build_diagram` → `viz_render_html`)** | 서브그래프 1 (시각화) | `logs_by_system`, `normalized_logs` | `flow_diagram_svg`, `flow_html` | ① 4개 서버 생명선과 `100/200/300/400` 왕복 화살표(정상 파랑 / 에러 빨강)를 실제 SVG로 도식화 → ② SVG + 서버별 요약 + 상세 테이블을 HTML로 조립 |
-| **`err_agent` (`err_model` ↔ `err_wiki_tools`)** | 서브그래프 2 (ReAct) | `normalized_logs`, `wiki_rag_hits` | `wiki_rag_hits`, `error_analysis` | E2E 왕복 시퀀스 기준 **최초 에러 발생 서버/단계(예: CORE_B 400)**와 **에러 전파 경로**, 위키 RAG 유사사례를 ReAct 루프로 분석 |
-| **`merge_qa`** | Fan-in 병합·응답 노드 | `flow_html`, `error_analysis`, `messages` | `report_html`, `messages` | 두 서브에이전트 결과를 단일 통합 HTML로 합치고, State를 바탕으로 사용자 질문에 답변 |
+| **`viz_agent` (`viz_build_diagram` → `viz_render_html`)** | 서브그래프 1 (시각화) | `logs_by_system`, `normalized_logs` | `flow_diagram_svg`, `flow_html` | ① 정상·에러 전 구간을 클릭 가능한 SVG 시퀀스 화살표(`★ROOT`·전파 강조 포함)로 도식화 → ② 서버별 `100→200→300→400` 요약 HTML 생성 |
+| **`err_agent` (`err_model` ↔ `err_wiki_tools`)** | 서브그래프 2 (ReAct) | `normalized_logs`, `wiki_rag_hits` | `wiki_rag_hits`, `error_analysis` | E2E 왕복 시퀀스 기준 **최초 에러 발생 인덱스/서버/단계(예: CORE_B 400)**와 **에러 전파 경로**, 위키 RAG 유사사례를 ReAct 루프로 분석 |
+| **`merge_qa`** | Fan-in 통합·인스펙터·Q&A | `flow_diagram_svg`, `flow_html`, `error_analysis`, `normalized_logs`, `messages` | `report_html`, `messages` | 클릭 가능한 SVG 도식 + 에러 분석 배지 + **화살표 클릭 시 해당 구간의 700B 헤더·`parsed_body` JSON·원문·위키 힌트를 표시하는 인터랙티브 인스펙터 HTML**을 결합하고 후속 Q&A 응답 |
 | **`hitl_gate`** | HITL 승인 노드 | `tx_key`, `error_analysis`, `normalized_logs` | `board_draft` | 미해결 시 LLM이 추려낸 게시 자료 초안을 만들고 `interrupt()`로 실행을 중단해 사용자 승인 대기 |
 | **`qna_board`** | 외부 연동 노드 | `board_draft` | `messages` | 사용자가 승인한 초안을 사내 질문게시판 API(또는 MCP)로 등록하고 완료 메시지 기록 |
 
