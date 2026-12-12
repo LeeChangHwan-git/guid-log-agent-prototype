@@ -1,0 +1,324 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "GUID 로그 조회 · 분석 프로토타입 (LangGraph StateGraph v2)",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-guid-log-agent-v2-20261212-103000/guid-log-agent-v2.html",
+    "legend": {
+      "entries": {
+        "external": { "label": "사용자 입력" },
+        "backend": { "label": "메인 StateGraph 노드" },
+        "frontend": { "label": "시각화 · 통합 HTML" },
+        "security": { "label": "에러 분석 · HITL 승인" },
+        "messagebus": { "label": "MCP 브로드캐스트 도구" },
+        "database": { "label": "위키 RAG · Checkpointer" },
+        "cloud": { "label": "레이아웃 API · 질문게시판" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "ui", "label": "사용자 & 채팅 UI" },
+    { "id": "orchestrator", "label": "메인 StateGraph (오케스트레이터)" },
+    { "id": "viz_lane", "label": "서브에이전트 1 · 시각화" },
+    { "id": "err_lane", "label": "서브에이전트 2 · 에러 분석" },
+    { "id": "external", "label": "MCP · 레이아웃 API · 위키 RAG · 게시판" }
+  ],
+  "phases": [
+    { "id": "collect", "label": "1. 33자 브로드캐스트 수집", "fromCol": 0, "toCol": 1 },
+    { "id": "parse_analyze", "label": "2. 개별부 정규화 & 병렬 분석", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "reply_hitl", "label": "3. 통합 HTML · 대화 · HITL 게시", "fromCol": 4, "toCol": 5, "variant": "security" }
+  ],
+  "groups": [
+    { "id": "fanout_viz", "label": "병렬 서브그래프 1", "lane": "viz_lane", "fromCol": 3, "toCol": 3, "variant": "emphasis" },
+    { "id": "fanout_err", "label": "병렬 서브그래프 2", "lane": "err_lane", "fromCol": 3, "toCol": 3, "variant": "security" },
+    { "id": "hitl_group", "label": "미해결 시 자료선택", "lane": "orchestrator", "fromCol": 5, "toCol": 5, "variant": "security" }
+  ],
+  "mainPath": [
+    "user",
+    "intake_router",
+    "collect_node",
+    "normalize_node",
+    "viz_agent",
+    "merge_qa",
+    "html_reply"
+  ],
+  "nodes": [
+    {
+      "id": "user",
+      "lane": "ui",
+      "col": 0,
+      "type": "external",
+      "label": "사용자 입력",
+      "sublabel": "GUID 36자 / 질문",
+      "explanation": "사용자가 36자 GUID(33자 고유 거래키 + 3자 순번)를 입력하거나, 조회된 로그를 바탕으로 후속 질문을 입력합니다."
+    },
+    {
+      "id": "intake_router",
+      "lane": "orchestrator",
+      "col": 0,
+      "type": "backend",
+      "label": "진입 라우터",
+      "sublabel": "33자 추출 · 분기",
+      "tag": "Conditional",
+      "explanation": "입력에서 앞 33자리 거래키(tx_key)를 추출합니다. 신규 GUID 조회면 브로드캐스트 수집 노드로, 동일 세션 후속 질문이면 통합 Q&A 노드로 분기합니다."
+    },
+    {
+      "id": "collect_node",
+      "lane": "orchestrator",
+      "col": 1,
+      "type": "backend",
+      "label": "브로드캐스트 수집",
+      "sublabel": "전체 MCP Fan-out",
+      "tag": "Send + add",
+      "explanation": "GUID만으로는 경유 서버를 알 수 없으므로 등록된 모든 서버·인터페이스 MCP에 앞 33자리 키로 동시 조회를 던집니다. 각 MCP 반환값은 Annotated[list, operator.add] Reducer로 State.raw_logs에 자동 병합됩니다."
+    },
+    {
+      "id": "mcp_fleet",
+      "lane": "external",
+      "col": 1,
+      "type": "messagebus",
+      "label": "서버·I/F MCP",
+      "sublabel": "700B 헤더+개별부",
+      "tag": "Reducer: add",
+      "explanation": "채널, 인터페이스계, 각 업무 서버 DB마다 구성된 MCP 서버입니다. 33자리 거래키로 일치하는 모든 송수신 스냅샷 Row를 통일 양식(헤더 필수필드 + 개별부 포맷/원문)으로 반환합니다."
+    },
+    {
+      "id": "normalize_node",
+      "lane": "orchestrator",
+      "col": 2,
+      "type": "backend",
+      "label": "파싱·정렬",
+      "sublabel": "FLAT/XML→JSON",
+      "tag": "코드 노드",
+      "explanation": "LLM 대신 결정론적 코드 노드가 개별부를 통일 JSON으로 변환합니다. FLAT은 거래코드로 레이아웃 서버 API를 호출해 고정길이 파싱하고, XML은 JSON 파서로 변환하며, JSON은 그대로 파싱합니다. 이어서 뒤 3자리 경로순번 기준으로 정렬하고 송수신(Req/Res) 관계를 매핑합니다."
+    },
+    {
+      "id": "layout_api",
+      "lane": "external",
+      "col": 2,
+      "type": "cloud",
+      "label": "레이아웃 API",
+      "sublabel": "FLAT 메타 조회",
+      "tag": "FLAT 전용",
+      "explanation": "개별부가 FLAT 포맷인 경우에만 거래코드(tx_code)로 호출해 필드명·바이트 오프셋·길이 정의를 가져옵니다. 동일 거래코드 재호출을 줄이기 위해 캐싱합니다."
+    },
+    {
+      "id": "viz_agent",
+      "lane": "viz_lane",
+      "col": 3,
+      "type": "frontend",
+      "label": "시각화 에이전트",
+      "sublabel": "호출흐름 HTML",
+      "tag": "병렬 1",
+      "explanation": "정렬된 normalized_logs를 읽어 채널↔인터페이스↔서버 간 요청/응답 시퀀스와 구간별 JSON 전문 스냅샷을 시각화한 HTML 프래그먼트를 생성합니다."
+    },
+    {
+      "id": "err_agent",
+      "lane": "err_lane",
+      "col": 3,
+      "type": "security",
+      "label": "에러분석 에이전트",
+      "sublabel": "에러·위키 추론",
+      "tag": "병렬 2",
+      "explanation": "700B 헤더의 에러코드·메시지, 실패 직전/직후 전문 스냅샷, 그리고 사내 질문게시판 위키(RAG)의 유사 장애 사례를 종합해 최초 장애 구간과 원인 가설을 State.error_analysis에 기록합니다."
+    },
+    {
+      "id": "wiki_rag",
+      "lane": "external",
+      "col": 3,
+      "type": "database",
+      "label": "위키 RAG",
+      "sublabel": "과거 장애사례",
+      "tag": "Vector DB",
+      "explanation": "사내 질문게시판을 위키화한 지식 베이스입니다. 에러분석 서브에이전트가 에러코드·거래코드·증상으로 유사 사례와 해결 이력을 검색하는 데 사용합니다."
+    },
+    {
+      "id": "merge_qa",
+      "lane": "orchestrator",
+      "col": 4,
+      "type": "backend",
+      "label": "HTML 통합·Q&A",
+      "sublabel": "Fan-in · 대화",
+      "tag": "add_messages",
+      "explanation": "시각화와 에러분석 서브에이전트가 모두 완료되면(Fan-in) 흐름도·에러분석·전문 JSON을 단일 통합 HTML(State.report_html)로 결합합니다. 이후 add_messages Reducer로 대화 이력을 유지하며 후속 Q&A에 답합니다."
+    },
+    {
+      "id": "html_reply",
+      "lane": "ui",
+      "col": 4,
+      "type": "frontend",
+      "label": "통합 HTML·답변",
+      "sublabel": "흐름·분석·채팅",
+      "explanation": "사용자에게 거래 흐름도, 에러 원인 분석, 위키 유사 사례, 구간별 JSON 전문이 모두 담긴 통합 HTML과 설명 답변을 반환합니다."
+    },
+    {
+      "id": "checkpointer",
+      "lane": "external",
+      "col": 4,
+      "type": "database",
+      "label": "Checkpointer",
+      "sublabel": "세션 · HITL 상태",
+      "tag": "멀티턴·재개",
+      "explanation": "세션(thread_id)별 State 스냅샷과 HITL interrupt() 중단점을 영속화합니다. 덕분에 후속 질문 시 MCP를 재조회하지 않고, 사용자 승인 시 중단 지점부터 바로 게시를 재개합니다."
+    },
+    {
+      "id": "hitl_gate",
+      "lane": "orchestrator",
+      "col": 5,
+      "type": "security",
+      "label": "HITL 자료승인",
+      "sublabel": "게시항목 확인",
+      "tag": "interrupt()",
+      "explanation": "에러가 해결되지 않으면 LLM이 추려낸 자료(GUID, 장애구간, 에러요약, 핵심 전문, 시도한 분석)를 목록으로 제시하고 LangGraph interrupt()로 중단합니다. 사용자가 올릴 자료를 선택·수정 후 승인하면 게시 노드가 재개됩니다."
+    },
+    {
+      "id": "qna_board",
+      "lane": "external",
+      "col": 5,
+      "type": "cloud",
+      "label": "질문게시판",
+      "sublabel": "승인자료 게시",
+      "tag": "게시 API",
+      "explanation": "사용자가 승인한 자료를 사내 질문게시판에 등록합니다. 추후 답변이 달리면 다시 위키 RAG에 반영되어 지식 선순환을 이룹니다."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_user_router",
+      "from": "user",
+      "to": "intake_router",
+      "variant": "default"
+    },
+    {
+      "id": "e_router_collect",
+      "from": "intake_router",
+      "to": "collect_node",
+      "label": "신규 33자",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e_router_qa",
+      "from": "intake_router",
+      "to": "merge_qa",
+      "label": "후속 질문",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "e_collect_mcp",
+      "from": "collect_node",
+      "to": "mcp_fleet",
+      "label": "브로드캐스트",
+      "variant": "dashed"
+    },
+    {
+      "id": "e_collect_norm",
+      "from": "collect_node",
+      "to": "normalize_node",
+      "label": "raw_logs",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e_norm_layout",
+      "from": "normalize_node",
+      "to": "layout_api",
+      "label": "FLAT 조회",
+      "variant": "dashed"
+    },
+    {
+      "id": "e_norm_viz",
+      "from": "normalize_node",
+      "to": "viz_agent",
+      "label": "병렬 1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e_norm_err",
+      "from": "normalize_node",
+      "to": "err_agent",
+      "label": "병렬 2",
+      "variant": "security"
+    },
+    {
+      "id": "e_err_wiki",
+      "from": "err_agent",
+      "to": "wiki_rag",
+      "label": "RAG 검색",
+      "variant": "dashed"
+    },
+    {
+      "id": "e_viz_merge",
+      "from": "viz_agent",
+      "to": "merge_qa",
+      "label": "흐름도",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e_err_merge",
+      "from": "err_agent",
+      "to": "merge_qa",
+      "label": "에러 분석",
+      "variant": "security"
+    },
+    {
+      "id": "e_merge_reply",
+      "from": "merge_qa",
+      "to": "html_reply",
+      "label": "응답",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e_merge_ckpt",
+      "from": "hitl_gate",
+      "to": "checkpointer",
+      "label": "중단점 저장",
+      "variant": "dashed"
+    },
+    {
+      "id": "e_qa_hitl",
+      "from": "merge_qa",
+      "to": "hitl_gate",
+      "label": "미해결 시",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "e_hitl_board",
+      "from": "hitl_gate",
+      "to": "qna_board",
+      "label": "승인 게시",
+      "variant": "security"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "State & Reducer 핵심 설계",
+      "items": [
+        "raw_logs: Annotated[list, operator.add] — 전체 서버 MCP 병렬 조회 결과를 자동 누적",
+        "messages: Annotated[list, add_messages] — 멀티턴 대화 및 HITL 승인 이력 유지",
+        "normalized_logs / flow_html / error_analysis / report_html / board_draft — 단계별 덮어쓰기"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "개별부 통일 파싱 전략 (코드 노드)",
+      "items": [
+        "FLAT: 거래코드로 레이아웃 서버 API 호출 후 바이트 오프셋 파싱 → JSON",
+        "XML: 쭉 들어온 XML 원문을 XML-to-JSON 파서로 변환 → JSON",
+        "JSON: 그대로 파싱해 모든 서버 로그를 단일 parsed_body 스키마로 통일"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "HITL & 위키 선순환 (프로토타입 범위)",
+      "items": [
+        "미해결 시 LLM이 추출한 게시 후보 자료를 interrupt()로 보여주고 유저 승인 후 등록",
+        "질문게시판 위키(RAG) 검색 → 미해결 시 게시판 등록 → 추후 위키 재축적 선순환",
+        "개인정보 마스킹 등 보안 기능은 프로토타입 이후 고도화 단계로 분리"
+      ]
+    }
+  ]
+}

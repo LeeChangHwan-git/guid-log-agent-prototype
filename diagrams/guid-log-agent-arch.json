@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "GUID 거래 로그 대응 에이전트 시스템 아키텍처 (프로토타입)",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-guid-log-agent-20261212-103000/guid-log-agent-arch.html",
+    "legend": {
+      "entries": {
+        "external": { "label": "사용자" },
+        "frontend": { "label": "채팅 · 리포트 UI" },
+        "backend": { "label": "에이전트 · 메타 서버" },
+        "security": { "label": "에러분석 · HITL" },
+        "messagebus": { "label": "MCP 로그 수집 계층" },
+        "database": { "label": "로그 DB · 상태 · 위키 RAG" },
+        "cloud": { "label": "사내 질문게시판" }
+      }
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "운영자",
+      "sublabel": "GUID · 승인",
+      "explanation": "사내 거래 장애 또는 흐름 확인 시 36자 GUID를 입력하고, 통합 HTML 리포트를 확인하며 후속 질문 및 질문게시판 등록 승인을 수행합니다."
+    },
+    {
+      "id": "chat_ui",
+      "type": "frontend",
+      "label": "채팅·HTML 뷰어",
+      "sublabel": "리포트 · HITL",
+      "explanation": "거래 흐름도와 에러 분석이 통합된 HTML을 렌더링하고, 에이전트와의 대화 및 HITL 게시 자료 선택·승인 인터페이스를 제공합니다."
+    },
+    {
+      "id": "langgraph_core",
+      "type": "backend",
+      "label": "LangGraph 코어",
+      "sublabel": "라우팅·파싱·병합",
+      "tag": "StateGraph",
+      "explanation": "메인 StateGraph 런타임입니다. 앞 33자 거래키 추출, 전체 MCP 브로드캐스트 호출, FLAT/XML/JSON 개별부 정규화, 병렬 서브에이전트 조율(Fan-out/Fan-in), HITL interrupt 제어를 담당합니다."
+    },
+    {
+      "id": "viz_subagent",
+      "type": "backend",
+      "label": "시각화 에이전트",
+      "sublabel": "경로순 흐름 HTML",
+      "tag": "Subgraph 1",
+      "explanation": "정규화 및 경로순번 정렬이 끝난 로그를 바탕으로 채널·인터페이스·서버 간 요청/응답 시퀀스를 시각적 HTML 다이어그램으로 생성합니다."
+    },
+    {
+      "id": "err_subagent",
+      "type": "security",
+      "label": "에러분석 에이전트",
+      "sublabel": "에러 · 위키 추론",
+      "tag": "Subgraph 2",
+      "explanation": "700B 표준헤더 에러정보와 전후 전문 스냅샷, 질문게시판 위키 RAG 검색 결과를 결합해 장애 원인 및 대응 포인트를 도출합니다."
+    },
+    {
+      "id": "checkpointer",
+      "type": "database",
+      "label": "Checkpointer",
+      "sublabel": "세션 State 저장",
+      "explanation": "thread_id 단위로 State 스냅샷(수집 로그, 분석 결과, 대화 이력, interrupt 중단점)을 영속화합니다."
+    },
+    {
+      "id": "mcp_gateway",
+      "type": "messagebus",
+      "label": "서버·I/F MCP",
+      "sublabel": "33자 브로드캐스트",
+      "tag": "통일 양식",
+      "explanation": "각 채널, 인터페이스계, 업무 서버별로 구성된 MCP 서버 집합입니다. 33자리 거래키로 각 DB를 병렬 조회해 통일된 UnifiedLog 양식으로 반환합니다."
+    },
+    {
+      "id": "channel_if_db",
+      "type": "database",
+      "label": "채널·I/F DB",
+      "sublabel": "700B + 개별부",
+      "explanation": "인터넷뱅킹·스마트뱅킹·단말 등 채널과 인터페이스계(MCI/EAI/FEP 등)의 송수신 전문 스냅샷이 저장된 DB입니다."
+    },
+    {
+      "id": "core_server_db",
+      "type": "database",
+      "label": "업무 서버 DB",
+      "sublabel": "FLAT·XML·JSON",
+      "explanation": "여러 사내 업무 서버가 각각 보관하는 인바운드/아웃바운드 요청·응답 스냅샷 DB입니다."
+    },
+    {
+      "id": "layout_server",
+      "type": "backend",
+      "label": "레이아웃 서버",
+      "sublabel": "FLAT 메타 API",
+      "explanation": "거래별 개별부 전문 레이아웃 정의를 보관하는 서버입니다. FLAT 포맷 로그를 JSON으로 파싱할 때 API로 메타 정보를 조회합니다."
+    },
+    {
+      "id": "wiki_vectordb",
+      "type": "database",
+      "label": "위키 RAG DB",
+      "sublabel": "과거 장애사례",
+      "explanation": "사내 질문게시판의 장애 질의·답변을 위키화하여 인덱싱한 RAG 저장소입니다."
+    },
+    {
+      "id": "qna_board",
+      "type": "cloud",
+      "label": "질문게시판",
+      "sublabel": "미해결 이슈 등록",
+      "explanation": "에이전트 대화로 해결되지 않은 장애에 대해 HITL 승인을 거친 자료를 자동 등록하는 사내 게시판입니다."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "에이전트 런타임 (LangGraph)",
+      "wraps": ["chat_ui", "langgraph_core", "viz_subagent", "err_subagent", "checkpointer"]
+    },
+    {
+      "kind": "region",
+      "label": "사내 거래 로그 · 메타 계층",
+      "wraps": ["mcp_gateway", "channel_if_db", "core_server_db", "layout_server"]
+    },
+    {
+      "kind": "region",
+      "label": "지식화 · 게시판 계층",
+      "wraps": ["wiki_vectordb", "qna_board"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c_user_ui",
+      "from": "user",
+      "to": "chat_ui",
+      "label": "GUID / 승인",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_ui_core",
+      "from": "chat_ui",
+      "to": "langgraph_core",
+      "label": "실행 / 재개",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_ckpt",
+      "from": "langgraph_core",
+      "to": "checkpointer",
+      "label": "State 저장",
+      "variant": "dashed"
+    },
+    {
+      "id": "c_core_mcp",
+      "from": "langgraph_core",
+      "to": "mcp_gateway",
+      "label": "33자 병렬조회",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_mcp_ifdb",
+      "from": "mcp_gateway",
+      "to": "channel_if_db",
+      "label": "로그 조회"
+    },
+    {
+      "id": "c_mcp_coredb",
+      "from": "mcp_gateway",
+      "to": "core_server_db",
+      "label": "로그 조회"
+    },
+    {
+      "id": "c_core_layout",
+      "from": "langgraph_core",
+      "to": "layout_server",
+      "label": "FLAT API",
+      "variant": "dashed"
+    },
+    {
+      "id": "c_core_viz",
+      "from": "langgraph_core",
+      "to": "viz_subagent",
+      "label": "병렬 1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c_core_err",
+      "from": "langgraph_core",
+      "to": "err_subagent",
+      "label": "병렬 2",
+      "variant": "security"
+    },
+    {
+      "id": "c_err_wiki",
+      "from": "err_subagent",
+      "to": "wiki_vectordb",
+      "label": "RAG 검색",
+      "variant": "dashed"
+    },
+    {
+      "id": "c_core_board",
+      "from": "langgraph_core",
+      "to": "qna_board",
+      "label": "HITL 등록",
+      "variant": "security"
+    },
+    {
+      "id": "c_board_wiki",
+      "from": "qna_board",
+      "to": "wiki_vectordb",
+      "label": "위키 인덱싱",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "분산 로그 수집 & 정규화",
+      "items": [
+        "앞 33자 거래키로 전체 서버·인터페이스 MCP에 동시 브로드캐스트",
+        "FLAT(레이아웃 API) · XML(파서) · JSON 모두 통일 JSON 개별부로 정규화"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "병렬 서브에이전트 & 통합 HTML",
+      "items": [
+        "시각화 서브에이전트(흐름도) + 에러분석 서브에이전트(표준에러 + 위키 RAG) 동시 실행",
+        "결과를 단일 통합 HTML로 합쳐 제공하고 Checkpointer로 후속 대화 유지"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "지식 선순환 & 프로토타입 범위",
+      "items": [
+        "미해결 이슈는 LLM이 추려낸 자료를 HITL 승인 후 질문게시판 등록 → 추후 위키 RAG 반영",
+        "개인정보 마스킹·권한 제어는 프로토타입 검증 후 고도화 단계에서 추가"
+      ]
+    }
+  ]
+}
