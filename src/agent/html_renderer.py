@@ -118,13 +118,15 @@ def build_rectangular_flow_svg(logs: list[UnifiedLog], hop_pairs: list[dict]) ->
             stroke, marker = "#10b981", "url(#arr-res)"
 
         dash = "" if is_req else ' stroke-dasharray="5 3"'
-        pair_label = "DIFF!" if (has_diff and is_req) else ("200→100" if is_req else "400→300")
-        pill_w = 56 if pair_label != "DIFF!" else 50
+        show_diff_pill = has_diff and is_req
 
         parts.append(f'<g class="hop-link {"has-diff" if has_diff else ""} {"is-err" if is_err else ""}" data-hop="{row_idx}" onclick="window.__selectHop({row_idx})">')
+        parts.append(f'<line x1="{ax1}" y1="{cy}" x2="{ax2}" y2="{cy}" stroke="transparent" stroke-width="14"/>')
         parts.append(f'<line x1="{ax1}" y1="{cy}" x2="{ax2}" y2="{cy}" stroke="{stroke}" stroke-width="2.5"{dash} marker-end="{marker}"/>')
-        parts.append(f'<rect class="hop-pill" x="{mid_x - pill_w/2}" y="{cy - 19}" width="{pill_w}" height="16" rx="8" fill="{stroke}"/>')
-        parts.append(f'<text class="hop-text" x="{mid_x}" y="{cy - 8}" text-anchor="middle">{pair_label}</text>')
+        if show_diff_pill:
+            pill_w = 50
+            parts.append(f'<rect class="hop-pill" x="{mid_x - pill_w/2}" y="{cy - 19}" width="{pill_w}" height="16" rx="8" fill="{stroke}"/>')
+            parts.append(f'<text class="hop-text" x="{mid_x}" y="{cy - 8}" text-anchor="middle">DIFF!</text>')
         parts.append("</g>")
 
     parts.append("</svg>")
