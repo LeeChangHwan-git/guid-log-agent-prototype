@@ -342,9 +342,14 @@ def build_guid_log_agent(
             "wiki_rag_hint": " | ".join(hints),
         }
         model_id = (config.get("configurable") or {}).get("model")
-        llm_diag = await analyze_error_with_claude(state, analysis, model=model_id)
+        callbacks = config.get("callbacks") if isinstance(config, dict) else None
+        llm_diag, llm_usage = await analyze_error_with_claude(
+            state, analysis, model=model_id, callbacks=callbacks
+        )
         if llm_diag:
             analysis["llm_diagnosis"] = llm_diag
+        if llm_usage:
+            analysis["llm_usage"] = llm_usage
         return {"error_analysis": analysis}
 
     def err_route_tools(state: LogAgentState) -> Literal["err_wiki_tools", "__end__"]:
@@ -378,6 +383,7 @@ def build_guid_log_agent(
         err = state["error_analysis"]
         last_q = state["messages"][-1].content if state.get("messages") else ""
         model_id = (config.get("configurable") or {}).get("model")
+        callbacks = config.get("callbacks") if isinstance(config, dict) else None
 
         if not state.get("report_html"):
             report = build_standalone_report_html(
@@ -393,6 +399,7 @@ def build_guid_log_agent(
             tag = "error" if err.get("found") else "normal"
             out_file = out_dir / f"report_{tag}_{state['tx_key'][-8:]}.html"
             out_file.write_text(report, encoding="utf-8")
+            usage = err.get("llm_usage") or {}
 
             if err.get("found") and err.get("llm_diagnosis"):
                 msg = (
@@ -401,7 +408,11 @@ def build_guid_log_agent(
                     f"우측 도식에서 박스나 **`DIFF!`** 화살표를 클릭해 100개 필드를 비교하거나 궁금한 점을 이어서 질문하세요."
                 )
             elif not err.get("found"):
-                claude_brief = await answer_with_claude(state, last_q, is_initial_report=True, model=model_id)
+                claude_brief, norm_usage = await answer_with_claude(
+                    state, last_q, is_initial_report=True, model=model_id, callbacks=callbacks
+                )
+                if norm_usage:
+                    usage = norm_usage
                 msg = claude_brief or (
                     f"**정상 완료** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
                     f"• `CHANNEL → MCI → CORE_A(200/300 ×2) → EAI → CORE_B` 전 구간 정상\n\n"
@@ -418,15 +429,21 @@ def build_guid_log_agent(
             return {
                 "report_html": report,
                 "report_html_path": str(out_file),
+                "last_token_usage": usage,
                 "messages": [AIMessage(content=msg)],
             }
 
         if state.get("need_board_post"):
             return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 Claude가 정리했습니다. 아래 승인 카드에서 확인·수정 후 등록해 주세요.")]}
 
-        claude_reply = await answer_with_claude(state, last_q, is_initial_report=False, model=model_id)
+        claude_reply, qa_usage = await answer_with_claude(
+            state, last_q, is_initial_report=False, model=model_id, callbacks=callbacks
+        )
         reply = claude_reply or _answer_followup_from_state(last_q, state)
-        return {"messages": [AIMessage(content=reply)]}
+        return {
+            "last_token_usage": qa_usage or {},
+            "messages": [AIMessage(content=reply)],
+        }
 
     def route_after_qa(state: LogAgentState) -> Literal["hitl_gate", "__end__"]:
         return "hitl_gate" if state.get("need_board_post") else END
@@ -435,7 +452,10 @@ def build_guid_log_agent(
     async def hitl_gate(state: LogAgentState, config: RunnableConfig):
         err = state["error_analysis"]
         model_id = (config.get("configurable") or {}).get("model")
-        claude_draft = await draft_board_post_with_claude(state, model=model_id)
+        callbacks = config.get("callbacks") if isinstance(config, dict) else None
+        claude_draft, _draft_usage = await draft_board_post_with_claude(
+            state, model=model_id, callbacks=callbacks
+        )
         default_title = f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', 'NORMAL')} 분석 요청"
         default_body = (
             f"1) 거래 식별키: {state['tx_key']} (일자 {state['guid_date']})\n"

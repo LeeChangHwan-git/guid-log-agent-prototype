@@ -647,8 +647,12 @@
             bubbleEl.classList.remove('typing-cursor');
             bubbleEl.innerHTML = renderMarkdownLite(ev.reply || streamedText);
             const llmTag = ev.llm && ev.llm.enabled ? `✦ ${ev.llm.model}` : 'Mock';
-            const modeTag = ev.mode === 'followup' ? `캐시·TTFT ${ev.ttft_ms}ms · 총 ${ev.elapsed_ms}ms` : `${ev.elapsed_ms}ms`;
-            metaEl.textContent = `${llmTag} · ${modeTag}`;
+            const modeTag = ev.mode === 'followup' ? `TTFT ${ev.ttft_ms}ms · ${ev.elapsed_ms}ms` : `${ev.elapsed_ms}ms`;
+            const u = ev.token_usage || {};
+            const tokTag = u.total_tokens
+              ? ` · in:${u.input_tokens}${u.cache_read_tokens ? `(cache:${u.cache_read_tokens})` : ''} out:${u.output_tokens}`
+              : '';
+            metaEl.textContent = `${llmTag} · ${modeTag}${tokTag}`;
             updateCounters(ev.board_count, ev.wiki_count);
 
             if (ev.report_updated && ev.report_html) {

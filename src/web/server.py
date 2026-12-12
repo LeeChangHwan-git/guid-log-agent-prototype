@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from src.agent.graph import GUID_PATTERN, _answer_followup_from_state, build_guid_log_agent
 from src.agent.llm import get_llm_status, stream_followup_with_claude
+from src.agent.observability import build_langfuse_callbacks
 from src.mocks.mock_platform_api import (
     BOARD_POSTS,
     WIKI_DOCS,
@@ -127,7 +128,14 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> dict:
         t0 = time.perf_counter()
-        config = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
+        callbacks = build_langfuse_callbacks(
+            session_id=req.thread_id,
+            trace_name="guid-log-agent-chat",
+            tags=["guid-log-agent", req.model or "default"],
+        )
+        config: dict = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
+        if callbacks:
+            config["callbacks"] = callbacks
         snap_before = await graph.aget_state(config)
         had_report_before = bool((snap_before.values or {}).get("report_html")) if snap_before else False
         prev_guid = (snap_before.values or {}).get("guid", "") if snap_before else ""
@@ -162,6 +170,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
             "board_count": len(BOARD_POSTS),
             "wiki_count": len(WIKI_DOCS),
             "llm": get_llm_status(req.model),
+            "token_usage": result.get("last_token_usage") or {},
         }
 
     @app.post("/api/chat/stream")
@@ -173,8 +182,15 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
 
         async def event_gen():
             t0 = time.perf_counter()
-            config = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
             llm_info = get_llm_status(req.model)
+            callbacks = build_langfuse_callbacks(
+                session_id=req.thread_id,
+                trace_name="guid-log-agent-stream",
+                tags=["guid-log-agent", llm_info["model"]],
+            )
+            config: dict = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
+            if callbacks:
+                config["callbacks"] = callbacks
             snap = await graph.aget_state(config)
             existing = dict(snap.values) if (snap and snap.values) else {}
 
@@ -187,14 +203,20 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
                 yield _sse({"type": "meta", "mode": "followup", "llm": llm_info})
                 chunks: list[str] = []
                 ttft_ms: int | None = None
+                token_usage: dict = {}
 
                 if llm_info["enabled"]:
                     try:
-                        async for delta in stream_followup_with_claude(existing, req.message, model=req.model):
-                            if ttft_ms is None:
-                                ttft_ms = int((time.perf_counter() - t0) * 1000)
-                            chunks.append(delta)
-                            yield _sse({"type": "token", "delta": delta})
+                        async for delta, usage in stream_followup_with_claude(
+                            existing, req.message, model=req.model, callbacks=callbacks
+                        ):
+                            if delta:
+                                if ttft_ms is None:
+                                    ttft_ms = int((time.perf_counter() - t0) * 1000)
+                                chunks.append(delta)
+                                yield _sse({"type": "token", "delta": delta})
+                            if usage:
+                                token_usage = usage
                     except Exception:
                         chunks = []
 
@@ -203,10 +225,13 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
                     full_reply = _answer_followup_from_state(req.message, existing)
                     yield _sse({"type": "token", "delta": full_reply})
 
-                # 대화 이력을 LangGraph Checkpointer에 그대로 누적 저장
+                # 대화 이력 + 토큰 사용량을 LangGraph Checkpointer에 누적 저장
                 await graph.aupdate_state(
                     config,
-                    {"messages": [HumanMessage(content=req.message), AIMessage(content=full_reply)]},
+                    {
+                        "messages": [HumanMessage(content=req.message), AIMessage(content=full_reply)],
+                        "last_token_usage": token_usage,
+                    },
                 )
                 elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 err = existing.get("error_analysis") or {}
@@ -230,6 +255,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
                     "board_count": len(BOARD_POSTS),
                     "wiki_count": len(WIKI_DOCS),
                     "llm": llm_info,
+                    "token_usage": token_usage,
                 })
                 return
 
@@ -279,6 +305,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
                 "board_count": len(BOARD_POSTS),
                 "wiki_count": len(WIKI_DOCS),
                 "llm": llm_info,
+                "token_usage": result.get("last_token_usage") or {},
             })
 
         return StreamingResponse(

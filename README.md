@@ -21,7 +21,8 @@ guid-log-agent-prototype/
 │   │   ├── mcp_log_server.py              # 공식 MCP SDK 기반 서버별 Mock MCP 서버 (stdio)
 │   │   └── mock_platform_api.py           # FastAPI Mock 서버 (FLAT 레이아웃 API · 위키 RAG · 질문게시판)
 │   ├── agent/
-│   │   ├── llm.py                         # Anthropic Claude (ChatAnthropic) 연동 + 미설정 시 Mock 폴백
+│   │   ├── llm.py                         # 2-Tier 토큰 최적화 · Prompt Caching · 스트리밍 Claude 연동
+│   │   ├── observability.py               # Langfuse CallbackHandler + 실시간 토큰/캐시/비용 계측
 │   │   ├── mcp_client.py                  # 공식 MCP ClientSession 비동기 호출기
 │   │   ├── parsers.py                     # FLAT(HTTP 레이아웃 API) · XML(xmltodict) · JSON 결정론적 파서
 │   │   ├── html_renderer.py               # 직사각형 서버박스 · 200↔100 Diff · JSON 인스펙터 HTML 생성기
@@ -81,6 +82,14 @@ cp .env.example .env
 * 현재 외부 쓰기(Write) 액션인 **질문게시판 등록 직전(`hitl_gate`)**에 LangGraph 공식 `interrupt()`가 걸려 있습니다.
 * 사용자가 `📌 게시판 등록` 요청 → Claude 초안 생성 → **`interrupt()`에서 그래프 일시정지** → 웹 UI에 인라인 수정·승인 카드 표시 → 승인 시 `POST /api/hitl/resume`이 `Command(resume=draft)`로 그래프를 재개해 `qna_board`가 게시글 등록 + 위키 RAG 자동 인덱싱을 완료합니다 (취소 시 `{"cancelled": True}`로 안전 종료).
 * 추후 고도화 시 **과거 일자 아카이브 조회 승인**, **개인정보 마스킹 해제 승인**, **자동 재처리 실행 전 승인** 등에도 동일한 `interrupt()` 패턴을 확장할 수 있습니다.
+
+### 4) 토큰 최적화 & Langfuse 관측 설계 (`src/agent/llm.py`, `src/agent/observability.py`)
+실무 거래(100~300개 필드 × 다중 서버)에서 토큰 폭발을 막기 위해 4단계 최적화와 Langfuse 즉시 연동 훅을 적용했습니다:
+* **2-Tier 컨텍스트 분리 (입력 토큰 대폭 절감)**:
+  * **Tier 1 (고정 캐시 Prefix)**: 24건 로그를 초압축 TSV로 변환 + Diff가 있는 홉만 상세 나열 + **핵심 17개 업무 필드**만 기본 포함 (`cache_control: ephemeral`로 매 턴 100% 바이트 동일 → 캐시 히트 극대화)
+  * **Tier 2 (0-토큰 마이크로 검색)**: 나머지 83개 필드(예: MAC 주소, 차변계정과목, 원장파티션, 잔여한도 등)는 질문 키워드와 `FIELD_META`를 0-토큰으로 매칭해 **해당 질문에 필요한 소수 필드만** 현재 User Turn에 동적 주입 (System 캐시 무효화 없음!)
+* **히스토리 슬라이딩 윈도우 & 역할별 출력 예산**: 최근 4개 메시지만 유지(과거 AI 답변 280자 트림) + `err_agent`(420) / `Q&A`(550) / `HITL`(450) `max_tokens` 통제
+* **Langfuse 즉시 연동 + 실시간 토큰 텔레메트리**: `.env`에 `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY`만 넣으면(`pip install langfuse`) 모든 LangGraph 트레이스·노드별 스팬·토큰/비용이 Langfuse로 자동 전송되며, 키가 없어도 채팅 UI 각 응답에 실제 `in / cache / out` 토큰 수가 실시간 표시됩니다.
 
 ### 2) 원클릭 CLI E2E 자동 검증 (5대 Mock MCP + FastAPI + HTML 파일 생성)
 

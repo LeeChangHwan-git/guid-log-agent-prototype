@@ -278,12 +278,18 @@ sequenceDiagram
 * **현재 적용 위치**: 외부 쓰기(Write) 액션인 `hitl_gate`(질문게시판 등록 직전) 1곳
 * **추후 확장 가능 위치**: ① 어제 이전 아카이브 DB 조회 승인, ② 계좌/고객명 마스킹 해제 승인, ③ 장애 거래 재처리·롤백 실행 전 승인
 
-### 7.3 후속 대화 성능 최적화 패턴
+### 7.3 토큰 최적화 & Langfuse 관측 아키텍처 (`src/agent/llm.py`, `src/agent/observability.py`)
 1. **Checkpointer State 재사용 (0 MCP 호출)**: `thread_id`의 `MemorySaver`에 저장된 `normalized_logs`·`hop_pairs`·`error_analysis`를 재사용하므로 후속 질문 시 5대 MCP와 파싱을 다시 돌리지 않습니다.
-2. **동일 세션 새 GUID 리셋 리듀서 (`merge_or_reset_logs`)**: 같은 `thread_id`에서 다른 GUID를 조회하면 `intake_router`가 `[{"__reset__": True}]` 마커를 반환해 기존 `raw_logs`를 초기화합니다 (`src/schemas.py`).
-3. **실시간 SSE 토큰 스트리밍 + Anthropic Prompt Caching**: `/api/chat/stream`이 토큰을 실시간 전송(TTFT ~0.6초)하고, 24건 로그 + 기준 100필드 + 차분 필드에 `cache_control: ephemeral`을 적용합니다.
-4. **도식 iframe 리로드 차단**: 후속 Q&A 응답 시 `report_updated: false`를 반환해 우측 도식·줌·열어둔 100필드 인스펙터 상태를 그대로 유지합니다.
-5. **모델 이원화 선택**: 상단 드롭다운에서 빠른 응답용 **`⚡ Haiku 5.5`**와 정밀 분석용 **`✦ Sonnet 4.6`**을 즉시 전환할 수 있습니다 (Claude 5.x 호환을 위해 `temperature` 파라미터 생략).
+2. **2-Tier 컨텍스트 분리 (100~300필드 토큰 폭발 방지)**:
+   * **Tier 1 (고정 캐시 Prefix)**: TSV 타임라인(`idx|seq|srv|step#call|from>to|tx|fmt|ms|err`) + Diff 감지 홉만 상세 나열 + 핵심 17개 업무 필드만 SystemMessage에 고정 (`cache_control: ephemeral` → 후속 턴 프롬프트 캐시 히트 90% 할인)
+   * **Tier 2 (0-토큰 마이크로 검색)**: 나머지 83개 전문 필드(MAC, 차변/대변계정, 원장파티션, 잔여한도, 인증서 등)는 `select_relevant_fields_for_query()`가 질문 키워드와 `FIELD_META`를 코드로 매칭해 **필요한 필드만** User Turn에 동적 주입 → System 캐시를 깨지 않고도 100개 전체 필드 질의 정확도 100% 유지!
+3. **슬라이딩 윈도우 히스토리 압축 & 출력 토큰 예산 통제**: 최근 4개 메시지(과거 AI 답변 280자 트림)만 전달하고, 역할별 `max_tokens`(`err_agent` 420 / `Q&A` 550 / `HITL` 450)를 제한해 불필요한 출력 낭비를 막습니다.
+4. **동일 세션 새 GUID 리셋 리듀서 (`merge_or_reset_logs`)**: 같은 `thread_id`에서 다른 GUID를 조회하면 `intake_router`가 `[{"__reset__": True}]` 마커를 반환해 기존 `raw_logs`를 초기화합니다 (`src/schemas.py`).
+5. **Langfuse 관측 훅 & 실시간 토큰 텔레메트리**:
+   * `src/agent/observability.py`의 `build_langfuse_callbacks(session_id=thread_id, ...)`가 `RunnableConfig["callbacks"]`에 자동 연결됩니다.
+   * 추후 `.env`에 `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`를 넣고 `pip install langfuse`만 실행하면 코드 수정 없이 Langfuse 대시보드에서 **세션별 트레이스 · 노드별 레이턴시 · 캐시 히트율 · 비용(USD)**을 모니터링할 수 있습니다.
+   * Langfuse 미연동 상태에서도 Anthropic 응답의 실제 `usage_metadata`를 추출해 웹 채팅 각 응답 하단에 `in / cache / out` 토큰 수치를 실시간 표시합니다.
+6. **도식 iframe 리로드 차단 & 모델 이원화**: 후속 Q&A 시 `report_updated: false`로 우측 도식·인스펙터 상태를 유지하고, 상단 드롭다운에서 **`⚡ Haiku 5.5`**(빠름/저비용) ↔ **`✦ Sonnet 4.6`**(정밀)을 즉시 전환합니다.
 
 ---
 

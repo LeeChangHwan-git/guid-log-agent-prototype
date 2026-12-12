@@ -83,3 +83,4 @@ class LogAgentState(InputState):
     need_board_post: bool
     board_draft: dict
     board_post_result: dict
+    last_token_usage: dict

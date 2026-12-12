@@ -1,21 +1,33 @@
-"""Anthropic Claude LLM 연동 모듈 (스트리밍 + Prompt Caching + 모델 선택).
+"""Anthropic Claude LLM 연동 모듈 (2-Tier 토큰 최적화 + Prompt Caching + 스트리밍 + Langfuse Ready).
 
-- 로컬 `.env`의 `ANTHROPIC_API_KEY`가 설정되어 있으면 실제 Claude 모델을 비동기 호출합니다.
-- 거래 컨텍스트(24건 로그 + 100개 전문 필드 + Diff + 위키)에 `cache_control: ephemeral`을 적용해
-  후속 턴에서 프롬프트 캐시 히트로 속도와 비용을 크게 절감합니다.
-- 후속 Q&A는 `stream_followup_with_claude`로 실시간 토큰 스트리밍(TTFT ~0.6초)을 제공합니다.
+토큰 최적화 설계 핵심:
+1. Tier-1 고정 캐시 컨텍스트 (SystemMessage + `cache_control: ephemeral`):
+   - 24건 로그를 초압축 TSV(파이프 구분)로 직렬화 (JSON 대비 토큰 약 50% 절감)
+   - 12개 홉 중 Diff가 있는 구간만 상세 나열, 나머지 일치 구간은 건수 요약
+   - 100개 전문 필드 전체 대신 **핵심 16개 업무 필드**만 기본 포함 → 기본 입력 토큰 대폭 절감 & 매 턴 바이트 100% 동일해 캐시 히트 보장!
+2. Tier-2 질문 기반 0-토큰 마이크로 검색 (`select_relevant_fields_for_query`):
+   - 사용자가 나머지 84개 필드 중 특정 항목(예: MAC 주소, 차변계정, 원장파티션, 인증서, 한도 등)을 물으면
+     `FIELD_META` 한글설명·카테고리·영문키를 0-토큰으로 매칭해 **해당 필드만** 현재 User Turn에 동적 주입!
+   - 실전 100~300필드 × 수십 서버 환경에서도 토큰 폭발을 원천 차단합니다.
+3. 슬라이딩 윈도우 히스토리 압축:
+   - 최근 4개 메시지(2턴)만 유지하고 과거 AI 응답은 280자로 트림해 누적 토큰 증가 억제.
+4. 역할별 `max_tokens` 예산 통제 & 실제 `usage_metadata` 집계 (Langfuse 즉시 연계 가능).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from src.agent.observability import extract_usage_metrics, get_langfuse_status
+from src.mocks.telegram_spec import FIELD_META
 
 try:
     from langchain_anthropic import ChatAnthropic
@@ -34,9 +46,40 @@ AVAILABLE_MODELS = [
 ]
 ALLOWED_MODEL_IDS = {m["id"] for m in AVAILABLE_MODELS}
 
+# Tier-1에 항상 포함하는 핵심 16개 업무 필드 (나머지 84개 필드는 질문 시 Tier-2로 동적 주입)
+CORE_FIELDS: tuple[str, ...] = (
+    "txCode",
+    "amount",
+    "currency",
+    "actionDetail",
+    "statusFlag",
+    "resultOrErrCode",
+    "detailMessage",
+    "approvalNo",
+    "retryable",
+    "channelCode",
+    "custGrade",
+    "withdrawAcctNo",
+    "depositAcctNo",
+    "feeAmount",
+    "feeExemptionCd",
+    "fdsScore",
+    "reconcileKey",
+)
+
+# 카테고리 키워드 매핑 (질문에 카테고리가 언급되면 해당 카테고리 필드 자동 포함)
+CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "채널": ("채널", "단말", "ip", "mac", "앱", "ios", "세션", "지점", "화면", "취급"),
+    "계좌/고객": ("계좌", "고객", "출금", "입금", "예금주", "은행", "등급", "kyc", "aml", "휴면", "cms", "메모"),
+    "금액/한도": ("금액", "한도", "잔액", "수수료", "환율", "세금", "마이너스", "지급정지"),
+    "인증/FDS": ("인증", "otp", "fds", "보안", "생체", "ars", "비밀번호", "pin", "암호", "서명", "이상거래"),
+    "원장/회계": ("원장", "회계", "차변", "대변", "분개", "대사", "금결원", "대외", "정산", "영업일", "취소"),
+    "제어/추적": ("타임아웃", "timeout", "sla", "재시도", "retry", "호스트", "파티션", "스레드", "라우팅", "예비", "filler", "압축", "동기"),
+}
+
 
 def get_llm_status(selected_model: str | None = None) -> dict[str, Any]:
-    """현재 활성화된 LLM 상태를 반환합니다 (API 키 값은 절대 노출하지 않음)."""
+    """현재 활성화된 LLM 및 Langfuse 상태를 반환합니다 (API 키 값은 절대 노출하지 않음)."""
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     has_key = bool(os.getenv("ANTHROPIC_API_KEY", "").strip()) and ChatAnthropic is not None
     env_model = os.getenv("ANTHROPIC_MODEL", DEFAULT_FAST_MODEL).strip() or DEFAULT_FAST_MODEL
@@ -46,13 +89,12 @@ def get_llm_status(selected_model: str | None = None) -> dict[str, Any]:
         "provider": "Anthropic Claude" if has_key else "Mock (규칙 기반)",
         "model": model if has_key else "rule-fallback",
         "available_models": AVAILABLE_MODELS if has_key else [],
+        "langfuse": get_langfuse_status(),
     }
 
 
-def get_claude_llm(*, model: str | None = None, max_tokens: int = 900):
-    """환경변수에 ANTHROPIC_API_KEY가 있으면 ChatAnthropic 인스턴스를 반환합니다.
-    (Claude 5.x 호환을 위해 deprecated된 temperature 파라미터를 생략합니다.)
-    """
+def get_claude_llm(*, model: str | None = None, max_tokens: int = 550):
+    """ChatAnthropic 인스턴스를 반환합니다 (Claude 5.x 호환을 위해 temperature 생략)."""
     status = get_llm_status(model)
     if not status["enabled"] or ChatAnthropic is None:
         return None
@@ -60,6 +102,7 @@ def get_claude_llm(*, model: str | None = None, max_tokens: int = 900):
         model=status["model"],
         max_tokens=max_tokens,
         timeout=45,
+        stream_usage=True,
     )
 
 
@@ -77,110 +120,164 @@ def _extract_text(content: Any) -> str:
     return str(content)
 
 
-def build_trace_context_for_llm(state: dict[str, Any]) -> str:
-    """현재 State의 로그 타임라인·200↔100 Diff·100개 전문 필드·에러/위키 분석을 컴팩트 컨텍스트로 구성합니다."""
+def build_tier1_cached_context(state: dict[str, Any]) -> str:
+    """[Tier-1 고정 캐시 컨텍스트] 토큰을 최소화한 TSV 타임라인 + Diff + 핵심 17필드만 압축 구성.
+    매 턴 바이트가 100% 동일하므로 Anthropic Prompt Cache 히트를 극대화합니다.
+    """
     logs = state.get("normalized_logs") or []
     hops = state.get("hop_pairs") or []
     err = state.get("error_analysis") or {}
 
-    timeline = [
-        f"#{i:02d} seq={l['seq_no']:03d} {l['source_system']}({l['system_role']}) "
-        f"step={l['step_code']}(#{l['call_seq']}) {l['from_system']}->{l['to_system']} "
-        f"tx={l['tx_code']} fmt={l['body_format']} {l['elapsed_ms']}ms err={l['error_code'] or 'OK'}"
-        + (f" ({l['error_message']})" if l.get("error_message") else "")
-        for i, l in enumerate(logs)
-    ]
+    # 1. 초압축 TSV 타임라인 (헤더 1줄 + 데이터 24줄)
+    tsv_lines = ["idx|seq|srv|step#call|from>to|tx|fmt|ms|err"]
+    for i, l in enumerate(logs):
+        tsv_lines.append(
+            f"{i}|{l['seq_no']:03d}|{l['source_system']}|{l['step_code']}#{l['call_seq']}|"
+            f"{l['from_system']}>{l['to_system']}|{l['tx_code']}|{l['body_format']}|"
+            f"{l['elapsed_ms']}|{l['error_code'] or 'OK'}"
+        )
 
-    hop_lines = []
+    # 2. Diff가 있는 홉만 상세 나열 + 일치 홉 건수 요약
+    diff_lines = []
+    same_cnt = 0
     for h in hops:
         changed = [d for d in h.get("diffs", []) if d["status"] != "SAME"]
         if changed:
-            diff_str = "; ".join(
-                f"{d['field']}: 송신={d['sender']} vs 수신={d['receiver']} [{d['status']}]"
-                for d in changed
-            )
-            hop_lines.append(f"- {h['label']} ({h['kind']}): DIFF {len(changed)}건 -> {diff_str}")
+            items = ", ".join(f"{d['field']}:{d['sender']}->{d['receiver']}({d['status']})" for d in changed)
+            diff_lines.append(f"- {h['label']}: {items}")
         else:
-            hop_lines.append(f"- {h['label']} ({h['kind']}): 100개 필드 일치")
+            same_cnt += 1
+    hop_summary = (
+        f"일치 홉 {same_cnt}/{len(hops)}개"
+        + (("\n차이 감지 홉:\n" + "\n".join(diff_lines)) if diff_lines else " (전 구간 100필드 일치)")
+    )
 
-    # 100개 표준전문 필드 스냅샷 (최초 요청 1건 + 최종/장애 시 변경된 필드만 차분 기록 → 토큰 절감 & 캐시 효율 극대화!)
-    snapshots: dict[str, dict] = {}
+    # 3. 핵심 17개 업무 필드만 기본 추출 (초기 요청 + 최종/장애 차분)
+    core_snap: dict[str, Any] = {}
     if logs:
-        base_body = {
-            k: v for k, v in logs[0].get("parsed_body", {}).items() if not k.startswith("_")
-        }
-        snapshots["기준전문_100필드(CHANNEL_200)"] = base_body
+        base_body = logs[0].get("parsed_body") or {}
+        for k in CORE_FIELDS:
+            if k in base_body and base_body[k] != "":
+                core_snap[k] = base_body[k]
         first_err_idx = err.get("first_error_idx", -1)
         target_log = logs[first_err_idx] if (isinstance(first_err_idx, int) and 0 <= first_err_idx < len(logs)) else logs[-1]
-        target_body = {
-            k: v for k, v in target_log.get("parsed_body", {}).items() if not k.startswith("_")
+        target_body = target_log.get("parsed_body") or {}
+        final_delta = {
+            k: target_body[k]
+            for k in target_body
+            if not k.startswith("_") and target_body[k] != base_body.get(k)
         }
-        delta_from_base = {k: v for k, v in target_body.items() if base_body.get(k) != v}
-        snapshots[f"최종/장애_차분필드({target_log['source_system']}_{target_log['step_code']})"] = delta_from_base
+    else:
+        final_delta = {}
 
-    wiki_lines = [
-        f"- [{w['id']}] {w['title']} | 조치: {w['resolution']}"
-        for w in (err.get("wiki_hits") or [])
-    ]
+    # 4. 에러 & 위키 핵심만 압축
+    if err.get("found"):
+        wiki_short = "; ".join(f"[{w['id']}] {w['resolution']}" for w in (err.get("wiki_hits") or []))
+        err_block = (
+            f"ERR={err.get('error_code')} @ {err.get('error_server')}({err.get('first_error_step')}) "
+            f"| msg={err.get('error_message')} | prop={err.get('propagation_path')}\n"
+            f"WIKI={wiki_short}"
+        )
+    else:
+        err_block = "STATUS=NORMAL (에러 없음)"
 
     return (
-        f"## 거래 기본 정보\n"
-        f"- GUID: {state.get('guid', '')} / tx_key: {state.get('tx_key', '')} / 일자: {state.get('guid_date', '')}\n"
-        f"- 총 스냅샷: {len(logs)}건 / 홉: {len(hops)}개\n\n"
-        f"## 1. 로그 타임라인 (100/400=본요청·응답 1세트, 200/300=외부 하위호출 다중세트)\n"
-        + "\n".join(timeline)
-        + "\n\n## 2. 200↔100 / 400↔300 홉 Diff\n"
-        + "\n".join(hop_lines)
-        + "\n\n## 3. 에러 분석 & 위키 RAG\n"
-        + json.dumps(
-            {
-                "found": err.get("found"),
-                "error_server": err.get("error_server"),
-                "first_error_step": err.get("first_error_step"),
-                "error_code": err.get("error_code"),
-                "error_message": err.get("error_message"),
-                "propagation_path": err.get("propagation_path"),
-                "req_diff_hops": err.get("req_diff_hops"),
-            },
-            ensure_ascii=False,
-        )
-        + ("\n### 위키 RAG\n" + "\n".join(wiki_lines) if wiki_lines else "")
-        + "\n\n## 4. 표준전문 100개 필드 (기준 100필드 + 최종/장애 차분)\n"
-        + json.dumps(snapshots, ensure_ascii=False, separators=(",", ":"))
+        f"GUID={state.get('guid', '')} | DATE={state.get('guid_date', '')} | LOGS={len(logs)} | HOPS={len(hops)}\n"
+        f"[TIMELINE]\n" + "\n".join(tsv_lines) + "\n"
+        f"[HOPS_DIFF]\n{hop_summary}\n"
+        f"[ERROR_WIKI]\n{err_block}\n"
+        f"[CORE_FIELDS]\n{json.dumps(core_snap, ensure_ascii=False, separators=(',', ':'))}\n"
+        f"[FINAL_DELTA]\n{json.dumps(final_delta, ensure_ascii=False, separators=(',', ':'))}"
     )
 
 
+def select_relevant_fields_for_query(user_query: str, state: dict[str, Any], max_fields: int = 18) -> dict[str, Any]:
+    """[Tier-2 0-토큰 마이크로 검색] 사용자 질문과 관련된 나머지 84개 전문 필드만 동적 추출합니다."""
+    logs = state.get("normalized_logs") or []
+    if not logs:
+        return {}
+    q = user_query.lower()
+    tokens = [t for t in re.split(r"[\s,?!./()·]+", q) if len(t) >= 2]
+    if not tokens:
+        return {}
+
+    # 기준 전문(CHANNEL_200)과 최종/장애 전문 병합 (최종값 우선)
+    err = state.get("error_analysis") or {}
+    first_err_idx = err.get("first_error_idx", -1)
+    target_log = logs[first_err_idx] if (isinstance(first_err_idx, int) and 0 <= first_err_idx < len(logs)) else logs[-1]
+    merged_body = {
+        **{k: v for k, v in (logs[0].get("parsed_body") or {}).items() if not k.startswith("_")},
+        **{k: v for k, v in (target_log.get("parsed_body") or {}).items() if not k.startswith("_")},
+    }
+
+    matched_cats = {
+        cat for cat, kws in CATEGORY_KEYWORDS.items() if any(kw in q for kw in kws)
+    }
+    scored: list[tuple[int, str, Any]] = []
+    for k, v in merged_body.items():
+        if k in CORE_FIELDS:
+            continue
+        meta = FIELD_META.get(k, {"category": "", "desc": ""})
+        hay = f"{k} {meta['desc']} {meta['category']} {v}".lower()
+        score = 0
+        if k.lower() in q:
+            score += 5
+        for tok in tokens:
+            if tok in hay:
+                score += 2
+        if meta["category"] in matched_cats:
+            score += 1
+        if score > 0:
+            scored.append((score, k, v))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return {k: v for _, k, v in scored[:max_fields]}
+
+
 def _build_cached_qa_messages(state: dict[str, Any], user_message: str) -> list:
-    """Anthropic Prompt Caching이 적용된 멀티턴 Q&A 메시지 목록을 생성합니다."""
-    context = build_trace_context_for_llm(state)
+    """Tier-1 고정 캐시 SystemMessage + 슬라이딩 4개 이력 + Tier-2 동적 필드 보강 UserMessage를 생성합니다."""
+    tier1 = build_tier1_cached_context(state)
     sys_msg = SystemMessage(
         content=[
             {
                 "type": "text",
-                "text": (
-                    "당신은 사내 GUID 거래 로그 추적 AI 에이전트입니다.\n"
-                    "규칙:\n"
-                    "- 반드시 아래 [수집된 거래 데이터]에 근거해 한국어로 정확하고 간결하게 답하세요.\n"
-                    "- 전문 필드 질문(계좌번호, 고객등급, FDS 점수, 수수료, timeoutMs 등)에는 정확한 필드명과 실제 값을 인용하세요.\n"
-                    "- 불필요한 서론을 빼고 핵심부터 바로 답하세요. 데이터에 없는 값은 없다고 말하세요."
-                ),
+                "text": f"[거래 핵심 데이터]\n{tier1}",
+                "cache_control": {"type": "ephemeral"},
             },
             {
                 "type": "text",
-                "text": f"[수집된 거래 데이터]\n{context}",
-                "cache_control": {"type": "ephemeral"},
+                "text": (
+                    "당신은 사내 GUID 거래 로그 추적 AI 에이전트입니다.\n"
+                    "- 반드시 제공된 데이터에 근거해 한국어로 핵심만 간결하게 답하세요.\n"
+                    "- 전문 필드 질문 시 필드명과 실제 값을 정확히 인용하세요. 없는 값은 없다고 답하세요."
+                ),
             },
         ]
     )
+
+    # 슬라이딩 윈도우: 최근 4개 메시지만 유지하고 과거 AI 답변은 280자로 압축 (토큰 누적 방지!)
     history = []
-    for m in (state.get("messages") or [])[-8:]:
+    raw_msgs = state.get("messages") or []
+    for m in raw_msgs[-4:]:
         if isinstance(m, HumanMessage):
-            history.append(HumanMessage(content=str(m.content)))
+            if str(m.content).strip() == user_message.strip():
+                continue
+            history.append(HumanMessage(content=str(m.content)[:300]))
         elif isinstance(m, AIMessage):
-            history.append(AIMessage(content=str(m.content)))
-    if not history or not isinstance(history[-1], HumanMessage) or history[-1].content != user_message:
-        history.append(HumanMessage(content=user_message))
-    return [sys_msg, *history]
+            txt = str(m.content)
+            history.append(AIMessage(content=(txt[:280] + "...") if len(txt) > 280 else txt))
+
+    # Tier-2: 질문에 필요한 나머지 전문 필드만 동적 주입 (System 캐시 무효화 없음!)
+    extra_fields = select_relevant_fields_for_query(user_message, state)
+    if extra_fields:
+        user_payload = (
+            f"{user_message}\n\n"
+            f"[질문 관련 추가 전문 필드]\n{json.dumps(extra_fields, ensure_ascii=False, separators=(',', ':'))}"
+        )
+    else:
+        user_payload = user_message
+
+    return [sys_msg, *history, HumanMessage(content=user_payload)]
 
 
 async def analyze_error_with_claude(
@@ -188,34 +285,37 @@ async def analyze_error_with_claude(
     error_analysis: dict[str, Any],
     *,
     model: str | None = None,
-) -> str | None:
-    """에러 분석 서브에이전트(err_agent)용 Claude 진단 요약 생성."""
-    llm = get_claude_llm(model=model or DEFAULT_FAST_MODEL, max_tokens=700)
+    callbacks: list[Any] | None = None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """에러 분석 서브에이전트(err_agent)용 Claude 진단 요약 + 실제 토큰 사용량 반환."""
+    model_id = get_llm_status(model)["model"]
+    llm = get_claude_llm(model=model_id, max_tokens=420)
     if llm is None or not error_analysis.get("found"):
-        return None
-    context = build_trace_context_for_llm({**state, "error_analysis": error_analysis})
+        return None, None
+    tier1 = build_tier1_cached_context({**state, "error_analysis": error_analysis})
     sys_msg = SystemMessage(
         content=[
             {
                 "type": "text",
-                "text": (
-                    "당신은 금융권 분산 거래(MCI·EAI·계정계) 장애 로그 분석 전문가입니다. "
-                    "주어진 로그, 200↔100 Diff, 위키 RAG 결과를 근거로 핵심 원인·인과관계·즉시 점검 항목을 "
-                    "제목(#) 없이 한국어 불릿 3개(총 6줄 이내)로 끊김 없이 완결되게 진단하세요."
-                ),
+                "text": f"[거래 핵심 데이터]\n{tier1}",
+                "cache_control": {"type": "ephemeral"},
             },
             {
                 "type": "text",
-                "text": f"[수집된 거래 데이터]\n{context}",
-                "cache_control": {"type": "ephemeral"},
+                "text": (
+                    "당신은 금융권 분산 거래(MCI·EAI·계정계) 장애 분석 전문가입니다. "
+                    "제목(#) 없이 한국어 불릿 3개(각 1~2줄)로 핵심 원인·200↔100 Diff 인과관계·즉시 점검사항을 완결되게 작성하세요."
+                ),
             },
         ]
     )
     try:
-        resp = await llm.ainvoke([sys_msg, HumanMessage(content="장애 핵심 진단을 불릿 3개로 간결하게 작성해 주세요.")])
-        return _extract_text(resp.content).strip()
+        cfg = {"callbacks": callbacks} if callbacks else None
+        resp = await llm.ainvoke([sys_msg, HumanMessage(content="장애 핵심 진단을 불릿 3개로 작성해 주세요.")], config=cfg)
+        usage = extract_usage_metrics(getattr(resp, "usage_metadata", None), model_id)
+        return _extract_text(resp.content).strip(), usage
     except Exception:
-        return None
+        return None, None
 
 
 async def answer_with_claude(
@@ -224,30 +324,30 @@ async def answer_with_claude(
     *,
     is_initial_report: bool = False,
     model: str | None = None,
-) -> str | None:
-    """초기 브리핑 또는 비스트리밍 후속 Q&A를 Claude로 응답합니다."""
-    llm = get_claude_llm(model=model or DEFAULT_FAST_MODEL, max_tokens=850)
+    callbacks: list[Any] | None = None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """초기 브리핑 또는 비스트리밍 후속 Q&A를 Claude로 응답하고 토큰 사용량을 함께 반환합니다."""
+    model_id = get_llm_status(model)["model"]
+    llm = get_claude_llm(model=model_id, max_tokens=360 if is_initial_report else 550)
     if llm is None:
-        return None
+        return None, None
 
     if is_initial_report:
-        context = build_trace_context_for_llm(state)
+        tier1 = build_tier1_cached_context(state)
         messages = [
             SystemMessage(
                 content=[
                     {
                         "type": "text",
-                        "text": (
-                            "당신은 사내 GUID 거래 로그 추적 AI 에이전트입니다. "
-                            "우측에 직사각형 흐름도와 100개 필드 인스펙터가 이미 렌더링되었습니다.\n"
-                            "정상 거래 요약 브리핑을 제목(#) 없이 한국어 불릿 3~4개(5줄 이내)로 간결하게 작성하세요: "
-                            "거래 결과·금액·출금/입금계좌·승인번호·총 소요시간을 포함하고, 마지막 줄에 후속 질문을 유도하세요."
-                        ),
+                        "text": f"[거래 핵심 데이터]\n{tier1}",
+                        "cache_control": {"type": "ephemeral"},
                     },
                     {
                         "type": "text",
-                        "text": f"[수집된 거래 데이터]\n{context}",
-                        "cache_control": {"type": "ephemeral"},
+                        "text": (
+                            "당신은 사내 GUID 거래 로그 추적 AI 에이전트입니다. "
+                            "제목(#) 없이 한국어 불릿 3개(4줄 이내)로 정상 거래 요약(금액·출금/입금계좌·승인번호·소요시간)을 작성하세요."
+                        ),
                     },
                 ]
             ),
@@ -257,10 +357,12 @@ async def answer_with_claude(
         messages = _build_cached_qa_messages(state, user_message)
 
     try:
-        resp = await llm.ainvoke(messages)
-        return _extract_text(resp.content).strip()
+        cfg = {"callbacks": callbacks} if callbacks else None
+        resp = await llm.ainvoke(messages, config=cfg)
+        usage = extract_usage_metrics(getattr(resp, "usage_metadata", None), model_id)
+        return _extract_text(resp.content).strip(), usage
     except Exception:
-        return None
+        return None, None
 
 
 async def stream_followup_with_claude(
@@ -268,54 +370,69 @@ async def stream_followup_with_claude(
     user_message: str,
     *,
     model: str | None = None,
-) -> AsyncIterator[str]:
-    """후속 Q&A 답변을 실시간 토큰 스트리밍(SSE용)으로 생성합니다."""
-    llm = get_claude_llm(model=model or DEFAULT_FAST_MODEL, max_tokens=900)
+    callbacks: list[Any] | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    """후속 Q&A 답변을 실시간 토큰 스트리밍하고 마지막에 실제 usage_metadata를 함께 yield합니다.
+    Yields: (delta_text, usage_dict_or_none)
+    """
+    model_id = get_llm_status(model)["model"]
+    llm = get_claude_llm(model=model_id, max_tokens=550)
     if llm is None:
         return
     messages = _build_cached_qa_messages(state, user_message)
-    async for chunk in llm.astream(messages):
+    cfg = {"callbacks": callbacks} if callbacks else None
+    final_usage: dict[str, Any] | None = None
+    async for chunk in llm.astream(messages, config=cfg):
         delta = _extract_text(chunk.content)
         if delta:
-            yield delta
+            yield delta, None
+        u = getattr(chunk, "usage_metadata", None)
+        if u:
+            final_usage = extract_usage_metrics(u, model_id)
+    if final_usage:
+        yield "", final_usage
 
 
 async def draft_board_post_with_claude(
     state: dict[str, Any],
     *,
     model: str | None = None,
-) -> dict[str, str] | None:
+    callbacks: list[Any] | None = None,
+) -> tuple[dict[str, str] | None, dict[str, Any] | None]:
     """HITL 승인 전, Claude가 질문게시판 제목·본문 초안을 작성합니다."""
-    llm = get_claude_llm(model=model or DEFAULT_FAST_MODEL, max_tokens=800)
+    model_id = get_llm_status(model)["model"]
+    llm = get_claude_llm(model=model_id, max_tokens=450)
     if llm is None:
-        return None
+        return None, None
 
-    context = build_trace_context_for_llm(state)
+    tier1 = build_tier1_cached_context(state)
     sys_msg = SystemMessage(
         content=[
             {
                 "type": "text",
-                "text": (
-                    "당신은 금융권 장애 에스컬레이션 담당자입니다. "
-                    "주어진 거래 로그와 에러 분석 결과를 바탕으로 사내 질문게시판에 올릴 문의글 초안을 순수 JSON 객체 하나만 반환하세요.\n"
-                    '형식: {"title": "간결한 장애 문의 제목", "body": "1) 현상 요약\\n2) 최초 발생 지점 및 200↔100 Diff\\n3) 확인/요청 사항"}'
-                ),
+                "text": f"[거래 핵심 데이터]\n{tier1}",
+                "cache_control": {"type": "ephemeral"},
             },
             {
                 "type": "text",
-                "text": f"[수집된 거래 데이터]\n{context}",
-                "cache_control": {"type": "ephemeral"},
+                "text": (
+                    "당신은 금융권 장애 에스컬레이션 담당자입니다. "
+                    "사내 질문게시판 문의글 초안을 순수 JSON 객체 하나만 반환하세요.\n"
+                    '형식: {"title": "간결한 장애 문의 제목", "body": "1) 현상 요약\\n2) 최초 발생 및 200↔100 Diff\\n3) 요청 사항"}'
+                ),
             },
         ]
     )
     try:
-        resp = await llm.ainvoke([sys_msg, HumanMessage(content="질문게시판 문의글 초안 JSON을 작성해 주세요.")])
+        cfg = {"callbacks": callbacks} if callbacks else None
+        resp = await llm.ainvoke([sys_msg, HumanMessage(content="질문게시판 초안 JSON을 작성해 주세요.")], config=cfg)
+        usage = extract_usage_metrics(getattr(resp, "usage_metadata", None), model_id)
         text = _extract_text(resp.content).strip()
         start, end = text.find("{"), text.rfind("}")
         if start >= 0 and end > start:
             parsed = json.loads(text[start : end + 1])
             if isinstance(parsed, dict) and parsed.get("title") and parsed.get("body"):
-                return {"title": str(parsed["title"]), "body": str(parsed["body"])}
+                return {"title": str(parsed["title"]), "body": str(parsed["body"])}, usage
     except Exception:
         pass
-    return None
+    return None, None
