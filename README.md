@@ -9,16 +9,41 @@
 ```text
 guid-log-agent-prototype/
 ├── README.md                              # 프로젝트 개요 및 빠른 시작
+├── requirements.txt                       # 로컬 실행 의존성 (langgraph, mcp, fastapi, xmltodict 등)
+├── run_demo.py                            # 원클릭 E2E 실행 & 테스트 (4대 Mock MCP + FastAPI + HTML 생성)
 ├── guid_log_agent_langgraph.ipynb         # Google Colab 실행용 LangGraph StateGraph 프로토타입
+├── src/
+│   ├── schemas.py                         # UnifiedLog, InputState, LogAgentState, VizOutputState, ErrOutputState
+│   ├── mocks/
+│   │   ├── mock_db.py                     # 4개 서버(CHANNEL/EAI/CORE_A/CORE_B) 100~400 스냅샷 DB
+│   │   ├── mcp_log_server.py              # 공식 MCP SDK 기반 서버별 Mock MCP 서버 (stdio)
+│   │   └── mock_platform_api.py           # FastAPI Mock 서버 (FLAT 레이아웃 API · 위키 RAG · 질문게시판)
+│   └── agent/
+│       ├── mcp_client.py                  # 공식 MCP ClientSession 비동기 호출기
+│       ├── parsers.py                     # FLAT(HTTP 레이아웃 API) · XML(xmltodict) · JSON 결정론적 파서
+│       ├── html_renderer.py               # 다크/라이트 + 클릭 JSON 인스펙터 독립형 HTML 생성기
+│       └── graph.py                       # LangGraph StateGraph 오케스트레이터 & 병렬 서브그래프
 ├── docs/
 │   ├── requirements-and-architecture.md   # 사내 로그 현황 · 기능 요건 · 통일 스키마 · 시스템 아키텍처
-│   └── langgraph-stategraph-guide.md      # State · Reducer · Node · Edge · Send · HITL 상세 해설
+│   └── langgraph-stategraph-guide.md      # State · Reducer · Node · Edge · Fan-out · HITL 상세 해설
 └── diagrams/
     ├── guid-log-agent-workflow.html       # Archify 인터랙티브 LangGraph StateGraph 워크플로우
     ├── guid-log-agent-workflow.json       # 워크플로우 Archify IR 소스
     ├── guid-log-agent-arch.html           # Archify 인터랙티브 전체 시스템 아키텍처 맵
     └── guid-log-agent-arch.json           # 아키텍처 Archify IR 소스
 ```
+
+---
+
+## 로컬에서 실제 한 바퀴 돌려보기 (4대 Mock MCP + FastAPI + HTML 생성)
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python run_demo.py
+```
+
+실행하면 Mock Platform API(`127.0.0.1:18080`)와 4대 Mock MCP 서버(`CHANNEL`, `EAI`, `CORE_A`, `CORE_B`)를 실제로 연동해 4개 시나리오(어제 GUID 차단 → 오늘 장애 거래 분석 → 후속 Q&A & HITL 게시판 등록/위키 재인덱싱 → 오늘 정상 거래 분석)를 검증하고 `output/report_*.html`을 생성합니다.
 
 ---
 

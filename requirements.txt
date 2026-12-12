@@ -1,0 +1,7 @@
+langgraph>=0.4.0
+langchain-core>=0.3.0
+mcp>=1.6.0
+fastapi>=0.115.0
+uvicorn>=0.32.0
+httpx>=0.28.0
+xmltodict>=0.14.0

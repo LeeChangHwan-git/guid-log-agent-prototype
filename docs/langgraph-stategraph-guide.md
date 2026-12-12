@@ -107,7 +107,9 @@ builder = StateGraph(LogAgentState, input_schema=InputState)
 | `raw_logs` | `operator.add` | 여러 노드가 반환한 리스트를 `list1 + list2`로 자동 결합 | `Send`로 4개 이상 MCP 서버를 **동시(병렬)** 호출할 때, 서로 덮어쓰지 않고 모든 서버의 로그를 하나로 모아야 함 |
 | `guid_date`, `is_today_guid`, `validation_error` 등 | **기본(지정 안 함)** | 새 반환값으로 기존 값을 덮어씀 | 단일 노드가 계산해 최신 판별 결과 1개를 보관하면 되는 필드 |
 
-> **핵심 포인트**: 만약 `raw_logs`에 `operator.add` Reducer를 붙이지 않고 `Send`로 병렬 호출하면, LangGraph가 *"여러 병렬 노드가 같은 State 키에 동시에 덮어쓰려 한다(`InvalidUpdateError`)"*며 에러를 발생시킵니다.
+> **핵심 포인트 1 (병렬 노드가 같은 키에 쓸 때)**: 만약 `raw_logs`에 `operator.add` Reducer를 붙이지 않고 4개 MCP 노드를 병렬 호출하면, LangGraph가 *"여러 병렬 노드가 같은 State 키에 동시에 덮어쓰려 한다(`InvalidUpdateError`)"*며 에러를 발생시킵니다.
+>
+> **핵심 포인트 2 (병렬 서브그래프 `output_schema` 분리)**: `viz_agent`와 `err_agent`처럼 **서브그래프 2개를 병렬로 실행**할 때는 각 서브그래프에 `output_schema=VizOutputState` / `output_schema=ErrOutputState`를 지정해 **자기 결과 키만 부모에 반환**하게 해야 합니다. 지정하지 않으면 두 서브그래프가 종료 시 부모의 `guid` 등 공유 키까지 함께 반환해 `InvalidUpdateError`가 발생합니다.
 
 ---
 

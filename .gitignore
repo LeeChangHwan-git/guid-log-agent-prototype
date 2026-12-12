@@ -4,4 +4,7 @@ __pycache__/
 .ipynb_checkpoints/
 .env
 *.delivery.json
+.venv/
+output/
+
 
