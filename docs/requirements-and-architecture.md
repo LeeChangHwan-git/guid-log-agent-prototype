@@ -96,27 +96,27 @@ class UnifiedLog(TypedDict):
 
 ```mermaid
 flowchart TB
-    User([운영자 · 개발자]) -->|GUID · Q&A · 승인| UI[채팅 · HTML 뷰어]
+    User(["운영자 · 개발자"]) -->|"GUID · Q&A · 승인"| UI["채팅 · HTML 뷰어"]
 
     subgraph Runtime["에이전트 런타임 (LangChain · LangGraph)"]
-        UI -->|실행 · HITL 재개| Core[LangGraph StateGraph 코어<br/>일자 검증 라우터 · 브로드캐스트 · 정규화 · 병합]
-        Core -.->|guid[6:14] ≠ 오늘| DateErr[일자 불일치 에러 응답<br/>invalid_date_node]
-        Core <-->|세션 · 중단점 저장| Ckpt[(State Checkpointer)]
-        Core -->|병렬 Fan-out 1| Viz[시각화 서브에이전트]
-        Core -->|병렬 Fan-out 2| Err[에러분석 서브에이전트]
+        UI -->|"실행 · HITL 재개"| Core["LangGraph StateGraph 코어<br/>일자 검증 라우터 · 브로드캐스트 · 정규화 · 병합"]
+        Core -.->|"GUID 일자 != 오늘"| DateErr["일자 불일치 에러 응답<br/>invalid_date_node"]
+        Core <-->|"세션 · 중단점 저장"| Ckpt[("State Checkpointer")]
+        Core -->|"병렬 Fan-out 1"| Viz["시각화 서브에이전트"]
+        Core -->|"병렬 Fan-out 2"| Err["에러분석 서브에이전트"]
     end
 
     subgraph Internal["사내 거래 로그 · 메타 계층"]
-        Core -->|오늘 GUID 33자 브로드캐스트| MCP[서버 · I/F별 MCP 도구]
-        MCP --> IfDB[(채널 · I/F 로그 DB)]
-        MCP --> CoreDB[(업무 서버별 로그 DB)]
-        Core -->|FLAT 레이아웃 API| Layout[전문 레이아웃 서버]
+        Core -->|"오늘 GUID 33자 브로드캐스트"| MCP["서버 · I/F별 MCP 도구"]
+        MCP --> IfDB[("채널 · I/F 로그 DB")]
+        MCP --> CoreDB[("업무 서버별 로그 DB")]
+        Core -->|"FLAT 레이아웃 API"| Layout["전문 레이아웃 서버"]
     end
 
     subgraph Knowledge["지식화 · 에스컬레이션 계층"]
-        Err -.->|유사 장애 RAG 검색| Wiki[(질문게시판 위키 RAG)]
-        Core -->|HITL 승인 등록| Board[사내 질문게시판]
-        Board -.->|위키화 인덱싱 선순환| Wiki
+        Err -.->|"유사 장애 RAG 검색"| Wiki[("질문게시판 위키 RAG")]
+        Core -->|"HITL 승인 등록"| Board["사내 질문게시판"]
+        Board -.->|"위키화 인덱싱 선순환"| Wiki
     end
 ```
 

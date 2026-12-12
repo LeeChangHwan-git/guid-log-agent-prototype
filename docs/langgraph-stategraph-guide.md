@@ -1,6 +1,27 @@
 # LangGraph `StateGraph` 핵심 개념 해설서
 
-이 문서는 [`guid_log_agent_langgraph.ipynb`](../guid_log_agent_langgraph.ipynb)에 작성된 GUID 로그 대응 에이전트 코드를 기준으로, LangGraph의 **`State`, `Reducer`, `Node`, `Edge`, `Conditional Edge`, `Send`, `Fan-out/Fan-in`, `Checkpointer`, `HITL (interrupt)`**가 각각 어떤 역할을 하는지 정리한 학습용 가이드입니다.
+이 문서는 [`guid_log_agent_langgraph.ipynb`](../guid_log_agent_langgraph.ipynb)에 작성된 GUID 로그 대응 에이전트 코드를 기준으로, **LangGraph의 기초 용어**부터 실제 에이전트의 **`State`, `Reducer`, `Node`, `Edge`, `Conditional Edge`, `Send`, `Fan-out/Fan-in`, `Checkpointer`, `HITL (interrupt)`**가 각각 어떻게 동작하는지 정리한 학습용 가이드입니다.
+
+---
+
+## 0. LangGraph 기초 용어 한눈에 이해하기
+
+LangGraph는 AI 에이전트의 작업 흐름을 **순서도(그래프)** 형태로 조립하는 프레임워크입니다. 아래 9가지 기초 용어만 잡으면 전체 구조가 바로 읽힙니다.
+
+| 기초 용어 | 쉬운 비유 | 핵심 역할 | 이 프로젝트에서의 예시 |
+| :--- | :--- | :--- | :--- |
+| **`StateGraph`** | 전체 업무 순서도 | 작업자(`Node`)와 이동 경로(`Edge`)를 묶어 실행 가능한 에이전트로 컴파일하는 틀 | `builder = StateGraph(LogAgentState)` |
+| **`State` (상태)** | 공용 화이트보드 | 그래프 안의 모든 노드가 함께 읽고 쓰는 공유 데이터(`TypedDict`) | 현재 `guid`, 수집된 `raw_logs`, `report_html`, 대화 `messages` |
+| **`Node` (노드)** | 담당 작업자 (함수) | 화이트보드(`State`)에서 필요한 값을 읽고 실제 작업을 한 뒤, 바꿀 필드만 반환하는 파이썬 함수 | `intake_router`, `normalize_node`, `viz_agent`, `err_agent` |
+| **`Edge` (엣지)** | 고정 화살표 | "A 작업이 끝나면 무조건 B로 이동"하는 고정 연결선 | `normalize_node` → `viz_agent`, `hitl_gate` → `qna_board` |
+| **`Conditional Edge`** | 갈림길 (if/else 신호등) | `State` 값을 보고 다음에 어느 노드로 갈지 조건에 따라 분기하는 화살표 | 오늘 날짜가 아니면 `invalid_date_node`, 맞으면 `fetch_one_mcp` |
+| **`Reducer` (리듀서)** | 화이트보드 기록 규칙 | 기존 `State` 값에 새 값을 **덮어쓸지** 아니면 **뒤에 이어 붙일지** 정하는 병합 함수 | `add_messages`(대화 누적), `operator.add`(병렬 로그 합치기) |
+| **`START` / `END`** | 출발점 / 종료점 | 그래프 실행이 시작되고 끝나는 특수 지점 | `START` → `intake_router`, `invalid_date_node` → `END` |
+| **`Send` (Fan-out) & `Fan-in`** | 여러 명 동시 출동 & 합류 | 실행 시점에 작업자를 N개 복제해 동시에 돌리고(`Fan-out`), 모두 끝나면 한 노드로 합침(`Fan-in`) | 등록된 전체 서버 MCP에 33자리 키 동시 조회 후 `normalize_node`로 합류 |
+| **`Checkpointer` & `HITL`** | 세이브 파일 & 일시정지 | 세션(`thread_id`)별 `State`를 자동 저장하고, 중요 작업 전 `interrupt()`로 멈춰 사람 승인 후 재개 | 후속 질문 시 DB 재조회 생략, 질문게시판 등록 전 초안 승인 |
+
+### 동작 흐름을 한 문장으로 요약하면?
+> **`START`**에서 출발해 → 각 **`Node`**(작업자)가 **`State`**(화이트보드)를 읽고 수정하며 → **`Reducer`** 규칙대로 값이 갱신되고 → **`Edge` / `Conditional Edge`**(화살표)를 따라 이동하다가 → 필요 시 **`interrupt()`**로 사람 승인을 받고 **`END`**에서 끝납니다.
 
 ---
 
@@ -8,20 +29,20 @@
 
 ```mermaid
 flowchart TD
-    S((START)) --> intake_router[intake_router<br/>guid[6:14] 서버 오늘 날짜 검증 · 33자 키 추출]
-    intake_router -.->|"Conditional Edge 1<br/>오늘 날짜 아님 / 형식 오류"| invalid_date_node[invalid_date_node<br/>조회 불가 에러 안내 반환]
-    invalid_date_node --> E0((END))
-    intake_router -.->|"Conditional Edge 2 + Send<br/>오늘 GUID 통과 (전체 서버 브로드캐스트)"| fetch_one_mcp[fetch_one_mcp × N<br/>서버·I/F별 MCP 병렬 호출]
-    intake_router -.->|"Conditional Edge 3<br/>후속 질문"| merge_qa
-    fetch_one_mcp -->|"Fan-in + operator.add"| normalize_node[normalize_node<br/>FLAT/XML/JSON 파싱 & 경로순번 소팅]
-    normalize_node -->|"Fan-out 1"| viz_agent[viz_agent<br/>시각화 서브에이전트]
-    normalize_node -->|"Fan-out 2"| err_agent[err_agent<br/>에러분석 서브에이전트 + 위키 RAG]
-    viz_agent -->|"Fan-in"| merge_qa[merge_qa<br/>통합 HTML 생성 & 멀티턴 Q&A]
+    S(("START")) --> intake_router["intake_router<br/>GUID 일자 검증 및 33자 키 추출"]
+    intake_router -.->|"Conditional Edge 1: 오늘 날짜 아님 / 형식 오류"| invalid_date_node["invalid_date_node<br/>조회 불가 에러 안내 반환"]
+    invalid_date_node --> E0(("END"))
+    intake_router -.->|"Conditional Edge 2 + Send: 오늘 GUID 브로드캐스트"| fetch_one_mcp["fetch_one_mcp x N<br/>서버·I/F별 MCP 병렬 호출"]
+    intake_router -.->|"Conditional Edge 3: 후속 질문"| merge_qa
+    fetch_one_mcp -->|"Fan-in + operator.add"| normalize_node["normalize_node<br/>FLAT·XML·JSON 파싱 및 경로순번 소팅"]
+    normalize_node -->|"Fan-out 1"| viz_agent["viz_agent<br/>시각화 서브에이전트"]
+    normalize_node -->|"Fan-out 2"| err_agent["err_agent<br/>에러분석 서브에이전트 + 위키 RAG"]
+    viz_agent -->|"Fan-in"| merge_qa["merge_qa<br/>통합 HTML 생성 및 멀티턴 Q&A"]
     err_agent -->|"Fan-in"| merge_qa
-    merge_qa -.->|"Conditional Edge<br/>해결 완료"| E1((END))
-    merge_qa -.->|"Conditional Edge<br/>미해결 시"| hitl_gate[hitl_gate<br/>HITL interrupt 자료 승인 대기]
-    hitl_gate -->|"Command(resume=...)"| qna_board[qna_board<br/>질문게시판 등록]
-    qna_board --> E2((END))
+    merge_qa -.->|"Conditional Edge: 해결 완료"| E1(("END"))
+    merge_qa -.->|"Conditional Edge: 미해결 시"| hitl_gate["hitl_gate<br/>HITL interrupt 자료 승인 대기"]
+    hitl_gate -->|"승인 후 재개 Command.resume"| qna_board["qna_board<br/>질문게시판 등록"]
+    qna_board --> E2(("END"))
 ```
 
 ---
@@ -33,7 +54,7 @@ LangGraph에서는 모든 노드가 하나의 **`State`(`TypedDict`)**를 읽고
 ```python
 class LogAgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]      # Reducer 1: 대화 누적
-    guid: str                                                 # 입력된 36자 GUID
+    guid: str                                                 # 기본 Reducer: 덮어쓰기
     tx_key: str                                               # 앞 33자 거래키
     guid_date: str                                            # guid[6:14] 추출 일자 (YYYYMMDD)
     is_today_guid: bool                                       # 에이전트 서버 오늘 날짜 일치 여부
