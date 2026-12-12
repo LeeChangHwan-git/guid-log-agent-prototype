@@ -1,25 +1,27 @@
-"""GUID 거래 로그 대응 에이전트 통합 웹 서버 (FastAPI).
+"""GUID 거래 로그 대응 에이전트 통합 웹 서버 (FastAPI + SSE 실시간 스트리밍).
 
 단일 서버(기본 127.0.0.1:8000)에서 아래 기능을 모두 제공합니다:
 1. 모던 2-Pane 에이전트 웹 UI (GET /)
-2. 예시 GUID 4종 제공 (GET /api/examples)
-3. LangGraph 채팅 실행 — 5대 실제 MCP + HTTP API + 도식화 HTML 실시간 반환 (POST /api/chat)
-4. HITL 승인 / 취소 재개 (POST /api/hitl/resume)
-5. 사내 Mock 플랫폼 API 내장 (/health, /layouts/{tx_code}/{msg_type}, /wiki/search, /board/posts)
+2. 예시 GUID 4종 & 모델 목록 제공 (GET /api/examples)
+3. 실시간 SSE 스트리밍 채팅 (POST /api/chat/stream) — 후속 Q&A는 MCP 재조회 없이 캐시된 State로 0.6초대 실시간 토큰 스트리밍!
+4. 일반 JSON 채팅 (POST /api/chat) — 테스트/외부 연동용 호환 유지
+5. HITL 승인 / 취소 재개 (POST /api/hitl/resume)
+6. 사내 Mock 플랫폼 API 내장 (/health, /layouts/{tx_code}/{msg_type}, /wiki/search, /board/posts)
 """
 
 from datetime import datetime, timedelta
+import json
 from pathlib import Path
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-from langchain_core.messages import HumanMessage
+from fastapi.responses import HTMLResponse, StreamingResponse
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from src.agent.graph import build_guid_log_agent
-from src.agent.llm import get_llm_status
+from src.agent.graph import GUID_PATTERN, _answer_followup_from_state, build_guid_log_agent
+from src.agent.llm import get_llm_status, stream_followup_with_claude
 from src.mocks.mock_platform_api import (
     BOARD_POSTS,
     WIKI_DOCS,
@@ -33,6 +35,11 @@ from src.mocks.mock_platform_api import (
 WEB_DIR = Path(__file__).resolve().parent
 INDEX_HTML_PATH = WEB_DIR / "index.html"
 DEFAULT_PORT = 8000
+BOARD_INTENT_KEYWORDS = ("게시판", "올려", "등록", "문의글")
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
@@ -50,6 +57,7 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
     class ChatRequest(BaseModel):
         thread_id: str
         message: str
+        model: str | None = None
 
     class HitlResumeRequest(BaseModel):
         thread_id: str
@@ -119,7 +127,11 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> dict:
         t0 = time.perf_counter()
-        config = {"configurable": {"thread_id": req.thread_id}}
+        config = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
+        snap_before = await graph.aget_state(config)
+        had_report_before = bool((snap_before.values or {}).get("report_html")) if snap_before else False
+        prev_guid = (snap_before.values or {}).get("guid", "") if snap_before else ""
+
         result = await graph.ainvoke(
             {"messages": [HumanMessage(content=req.message)]},
             config=config,
@@ -130,14 +142,17 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
         interrupt_payload = result["__interrupt__"][0].value if interrupted else None
         reply = result["messages"][-1].content if result.get("messages") else ""
         err = result.get("error_analysis") or {}
+        has_report = bool(result.get("report_html"))
+        report_updated = has_report and (not had_report_before or result.get("guid", "") != prev_guid)
 
         return {
             "reply": reply,
             "elapsed_ms": elapsed_ms,
             "guid": result.get("guid", ""),
             "is_today_guid": result.get("is_today_guid", False),
-            "has_report": bool(result.get("report_html")),
-            "report_html": result.get("report_html", ""),
+            "has_report": has_report,
+            "report_updated": report_updated,
+            "report_html": result.get("report_html", "") if report_updated else "",
             "has_error": bool(err.get("found")),
             "error_code": err.get("error_code"),
             "log_count": len(result.get("normalized_logs") or []),
@@ -146,8 +161,131 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
             "interrupt_payload": interrupt_payload,
             "board_count": len(BOARD_POSTS),
             "wiki_count": len(WIKI_DOCS),
-            "llm": get_llm_status(),
+            "llm": get_llm_status(req.model),
         }
+
+    @app.post("/api/chat/stream")
+    async def chat_stream(req: ChatRequest):
+        """실시간 SSE 스트리밍 채팅:
+        - 후속 Q&A: 저장된 State를 그대로 재사용(0 MCP 호출) + Claude 토큰 실시간 스트리밍(TTFT ~0.6초) + 도식 유지!
+        - 신규 GUID / HITL: 전체 LangGraph 파이프라인 실행 + 단계 상태 전송 + 완료 시 도식 렌더링!
+        """
+
+        async def event_gen():
+            t0 = time.perf_counter()
+            config = {"configurable": {"thread_id": req.thread_id, "model": req.model}}
+            llm_info = get_llm_status(req.model)
+            snap = await graph.aget_state(config)
+            existing = dict(snap.values) if (snap and snap.values) else {}
+
+            has_new_guid = bool(GUID_PATTERN.search(req.message))
+            wants_board = any(k in req.message for k in BOARD_INTENT_KEYWORDS)
+            is_followup = bool(existing.get("normalized_logs")) and not has_new_guid and not wants_board
+
+            # --- Fast Path: 저장된 State 기반 실시간 토큰 스트리밍 후속 Q&A (MCP 재호출 0회!) ---
+            if is_followup:
+                yield _sse({"type": "meta", "mode": "followup", "llm": llm_info})
+                chunks: list[str] = []
+                ttft_ms: int | None = None
+
+                if llm_info["enabled"]:
+                    try:
+                        async for delta in stream_followup_with_claude(existing, req.message, model=req.model):
+                            if ttft_ms is None:
+                                ttft_ms = int((time.perf_counter() - t0) * 1000)
+                            chunks.append(delta)
+                            yield _sse({"type": "token", "delta": delta})
+                    except Exception:
+                        chunks = []
+
+                full_reply = "".join(chunks).strip()
+                if not full_reply:
+                    full_reply = _answer_followup_from_state(req.message, existing)
+                    yield _sse({"type": "token", "delta": full_reply})
+
+                # 대화 이력을 LangGraph Checkpointer에 그대로 누적 저장
+                await graph.aupdate_state(
+                    config,
+                    {"messages": [HumanMessage(content=req.message), AIMessage(content=full_reply)]},
+                )
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
+                err = existing.get("error_analysis") or {}
+                yield _sse({
+                    "type": "done",
+                    "mode": "followup",
+                    "reply": full_reply,
+                    "elapsed_ms": elapsed_ms,
+                    "ttft_ms": ttft_ms or elapsed_ms,
+                    "guid": existing.get("guid", ""),
+                    "is_today_guid": True,
+                    "has_report": bool(existing.get("report_html")),
+                    "report_updated": False,
+                    "report_html": "",
+                    "has_error": bool(err.get("found")),
+                    "error_code": err.get("error_code"),
+                    "log_count": len(existing.get("normalized_logs") or []),
+                    "hop_count": len(existing.get("hop_pairs") or []),
+                    "interrupted": False,
+                    "interrupt_payload": None,
+                    "board_count": len(BOARD_POSTS),
+                    "wiki_count": len(WIKI_DOCS),
+                    "llm": llm_info,
+                })
+                return
+
+            # --- Full Pipeline Path: 신규 GUID 조회 또는 HITL 게시판 등록 ---
+            yield _sse({
+                "type": "meta",
+                "mode": "hitl" if wants_board else "new_query",
+                "llm": llm_info,
+            })
+            if wants_board:
+                yield _sse({"type": "status", "text": "Claude가 질문게시판 문의 초안을 정리하고 있습니다..."})
+            elif has_new_guid:
+                yield _sse({"type": "status", "text": "5대 MCP 병렬 조회 → 100개 필드 파싱 · Diff → Claude 진단 중..."})
+
+            prev_guid = existing.get("guid", "")
+            had_report_before = bool(existing.get("report_html"))
+            result = await graph.ainvoke(
+                {"messages": [HumanMessage(content=req.message)]},
+                config=config,
+            )
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+            interrupted = "__interrupt__" in result and bool(result["__interrupt__"])
+            interrupt_payload = result["__interrupt__"][0].value if interrupted else None
+            reply = result["messages"][-1].content if result.get("messages") else ""
+            err = result.get("error_analysis") or {}
+            has_report = bool(result.get("report_html"))
+            report_updated = has_report and (not had_report_before or result.get("guid", "") != prev_guid)
+
+            yield _sse({
+                "type": "done",
+                "mode": "hitl" if interrupted else "new_query",
+                "reply": reply,
+                "elapsed_ms": elapsed_ms,
+                "ttft_ms": elapsed_ms,
+                "guid": result.get("guid", ""),
+                "is_today_guid": result.get("is_today_guid", False),
+                "has_report": has_report,
+                "report_updated": report_updated,
+                "report_html": result.get("report_html", "") if report_updated else "",
+                "has_error": bool(err.get("found")),
+                "error_code": err.get("error_code"),
+                "log_count": len(result.get("normalized_logs") or []),
+                "hop_count": len(result.get("hop_pairs") or []),
+                "interrupted": interrupted,
+                "interrupt_payload": interrupt_payload,
+                "board_count": len(BOARD_POSTS),
+                "wiki_count": len(WIKI_DOCS),
+                "llm": llm_info,
+            })
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.post("/api/hitl/resume")
     async def hitl_resume(req: HitlResumeRequest) -> dict:
@@ -160,7 +298,6 @@ def create_web_app(port: int = DEFAULT_PORT) -> FastAPI:
             "board_post_result": result.get("board_post_result"),
             "board_count": len(BOARD_POSTS),
             "wiki_count": len(WIKI_DOCS),
-            "llm": get_llm_status(),
         }
 
     return app

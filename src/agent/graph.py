@@ -9,6 +9,7 @@ from typing import Literal
 
 import httpx
 from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
@@ -305,7 +306,7 @@ def build_guid_log_agent(
     viz_subgraph = viz_builder.compile()
 
     # 4-B. 서브그래프 2: err_agent (ReAct 루프: err_model ↔ err_wiki_tools + Claude 진단)
-    async def err_model(state: LogAgentState):
+    async def err_model(state: LogAgentState, config: RunnableConfig):
         errs = [(i, l) for i, l in enumerate(state["normalized_logs"]) if l["error_code"]]
         if not errs:
             return {
@@ -340,7 +341,8 @@ def build_guid_log_agent(
             "wiki_hits": state["wiki_rag_hits"],
             "wiki_rag_hint": " | ".join(hints),
         }
-        llm_diag = await analyze_error_with_claude(state, analysis)
+        model_id = (config.get("configurable") or {}).get("model")
+        llm_diag = await analyze_error_with_claude(state, analysis, model=model_id)
         if llm_diag:
             analysis["llm_diagnosis"] = llm_diag
         return {"error_analysis": analysis}
@@ -372,9 +374,10 @@ def build_guid_log_agent(
     err_subgraph = err_builder.compile()
 
     # 5. Fan-in 통합 인터랙티브 HTML 생성 & 실제 Claude 기반 멀티턴 Q&A (미설정 시 규칙 폴백)
-    async def merge_qa(state: LogAgentState):
+    async def merge_qa(state: LogAgentState, config: RunnableConfig):
         err = state["error_analysis"]
         last_q = state["messages"][-1].content if state.get("messages") else ""
+        model_id = (config.get("configurable") or {}).get("model")
 
         if not state.get("report_html"):
             report = build_standalone_report_html(
@@ -398,7 +401,7 @@ def build_guid_log_agent(
                     f"우측 도식에서 박스나 **`DIFF!`** 화살표를 클릭해 100개 필드를 비교하거나 궁금한 점을 이어서 질문하세요."
                 )
             elif not err.get("found"):
-                claude_brief = await answer_with_claude(state, last_q, is_initial_report=True)
+                claude_brief = await answer_with_claude(state, last_q, is_initial_report=True, model=model_id)
                 msg = claude_brief or (
                     f"**정상 완료** ({len(state['normalized_logs'])}건 · {len(state['hop_pairs'])}홉)\n"
                     f"• `CHANNEL → MCI → CORE_A(200/300 ×2) → EAI → CORE_B` 전 구간 정상\n\n"
@@ -421,7 +424,7 @@ def build_guid_log_agent(
         if state.get("need_board_post"):
             return {"messages": [AIMessage(content="질문게시판에 올릴 자료 초안을 Claude가 정리했습니다. 아래 승인 카드에서 확인·수정 후 등록해 주세요.")]}
 
-        claude_reply = await answer_with_claude(state, last_q, is_initial_report=False)
+        claude_reply = await answer_with_claude(state, last_q, is_initial_report=False, model=model_id)
         reply = claude_reply or _answer_followup_from_state(last_q, state)
         return {"messages": [AIMessage(content=reply)]}
 
@@ -429,9 +432,10 @@ def build_guid_log_agent(
         return "hitl_gate" if state.get("need_board_post") else END
 
     # 6. HITL 승인 게이트 (Claude 초안 작성 + 승인/수정/취소 지원) & 실제 HTTP 질문게시판 등록
-    async def hitl_gate(state: LogAgentState):
+    async def hitl_gate(state: LogAgentState, config: RunnableConfig):
         err = state["error_analysis"]
-        claude_draft = await draft_board_post_with_claude(state)
+        model_id = (config.get("configurable") or {}).get("model")
+        claude_draft = await draft_board_post_with_claude(state, model=model_id)
         default_title = f"[장애문의] {state['tx_key']} {err.get('error_server', 'SYSTEM')} {err.get('error_code', 'NORMAL')} 분석 요청"
         default_body = (
             f"1) 거래 식별키: {state['tx_key']} (일자 {state['guid_date']})\n"
